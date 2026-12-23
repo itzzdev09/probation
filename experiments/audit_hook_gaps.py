@@ -125,6 +125,8 @@ if __name__ == "__main__":
     for name, action in cases():
         events = ", ".join(events_during(action)) or "NONE"
         print(f"{name:<48}{events:<34}{blocked_by_kernel(action)}")
-    print(f"{'asyncio StreamWriter.write, open connection':<48}{', '.join(asyncio_case()) or 'NONE'}")
+    print(
+        f"{'asyncio StreamWriter.write, open connection':<48}{', '.join(asyncio_case()) or 'NONE'}"
+    )
     sys.stdout.flush()
     os._exit(0)  # a hung libpq call would otherwise hold up interpreter shutdown
