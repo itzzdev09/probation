@@ -1,0 +1,231 @@
+"""Which functions go on probation, which don't, and the reasons given."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from .conftest import Project
+
+
+def reasons(plan: Any, name: str) -> str:
+    return "; ".join(next(c.reasons for c in plan.changes if c.id.endswith(":" + name)))
+
+
+def supported(plan: Any) -> list[str]:
+    return [c.id.partition(":")[2] for c in plan.on_probation]
+
+
+def test_comments_docstrings_and_formatting_are_not_changes(project: Project) -> None:
+    project.commit(
+        app='''
+        def f(a, b):
+            """Old words."""
+            return a + b
+        '''
+    )
+    project.commit(
+        app='''
+        # a comment
+        def f(
+            a,
+            b,
+        ):
+            """New words."""
+            return (a
+                    + b)  # why
+        '''
+    )
+    assert project.plan().changes == []
+
+
+def test_changed_new_and_removed_functions(project: Project) -> None:
+    project.commit(
+        app="""
+        def same(): return 1
+        def changed(): return 1
+        def removed(): return 1
+        class C:
+            def m(self): return 1
+        """
+    )
+    project.commit(
+        app="""
+        def same(): return 1
+        def changed(): return 2
+        def added(): return 1
+        class C:
+            def m(self): return 2
+        """
+    )
+    plan = project.plan()
+    assert supported(plan) == ["changed", "C.m"]
+    assert plan.new_functions == ["app:added"]
+    assert plan.removed_functions == ["app:removed"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        ("def f():\n    yield 1", "def f():\n    yield 2", "generator"),
+        ("def f(): return 1", "async def f(): return 1", "sync and async"),
+        ("def f(a): return a", "def f(a, b=1): return a", "new parameter b"),
+        ("def f(a, b): return a", "def f(b, a): return a", "differently"),
+        ("def f(a, b): return a", "def f(a): return a", "no longer takes b"),
+        ("def f(a): return a", "def f(a=1): return a", "no longer requires a"),
+        (
+            "import functools\n@functools.cache\ndef f(a): return a",
+            "import functools\n@functools.cache\ndef f(a): return -a",
+            "cached",
+        ),
+        ("K = 1\ndef f(): return K", "K = 2\ndef f(): return +K", "reads app.K, which also"),
+        ("N = 0\ndef f():\n    global N\n    N = 1", "N = 0\ndef f():\n    global N\n    N = 2",
+         "changes the global N"),
+        ("D = {}\ndef f(a): D[a] = 1", "D = {}\ndef f(a): D[a] = 2", "module-level object D"),
+        ("D = []\ndef f(a): D.append(1)", "D = []\ndef f(a): D.append(2)", "module-level object D"),
+        ("def g(): return 1\ndef f(): return g()", "def f(): return 1", "g, which no longer"),
+        ("import smtplib\ndef f(): smtplib.SMTP('a')", "import smtplib\ndef f(): smtplib.SMTP('b')",
+         "smtplib, which sends email"),
+        ("import stripe\ndef f(): stripe.pay(1)", "import stripe\ndef f(): stripe.pay(2)",
+         "stripe, which has no adapter and is not on the safe list"),
+        ("def f(p): open(p, 'w')", "def f(p): open(p, 'a')", "opens a file for writing"),
+        ("import os\ndef f(p): os.remove(p)", "import os\ndef f(p): return os.remove(p)",
+         "os.remove"),
+    ],
+)  # fmt: skip
+def test_unsupported_changes_say_why(project: Project, old: str, new: str, reason: str) -> None:
+    project.commit(app=old)
+    project.commit(app=new)
+    plan = project.plan()
+    assert supported(plan) == []
+    assert reason in reasons(plan, "f")
+
+
+def test_removed_method_makes_the_old_version_unsupported(project: Project) -> None:
+    project.commit(
+        app="""
+        class C:
+            def _rate(self): return 2
+            def price(self, n): return n * self._rate()
+        """
+    )
+    project.commit(
+        app="""
+        class C:
+            def price(self, n): return n * 2
+        """
+    )
+    assert "self._rate, which no longer exists" in reasons(project.plan(), "C.price")
+
+
+def test_effects_are_found_through_helpers_and_modules(project: Project) -> None:
+    project.commit(
+        shop____init__="",
+        shop__mail="import smtplib\ndef send(to): smtplib.SMTP(to)\n",
+        shop__cart="from .mail import send\ndef buy(n):\n    send('x')\n    return n\n",
+    )
+    project.commit(
+        shop__cart="from .mail import send\ndef buy(n):\n    send('x')\n    return n + 0\n"
+    )
+    assert reasons(project.plan(), "buy").startswith("calls shop.mail:send, which uses smtplib")
+
+
+def test_changed_constant_is_found_through_an_unchanged_helper(project: Project) -> None:
+    project.commit(
+        app="""
+        RATE = 2
+        def helper(n): return n * RATE
+        def price(n): return helper(n)
+        """
+    )
+    project.commit(
+        app="""
+        RATE = 3
+        def helper(n): return n * RATE
+        def price(n): return helper(n) + 0
+        """
+    )
+    plan = project.plan()
+    assert "reads app.RATE through app:helper" in reasons(plan, "price")
+    assert plan.values == ["app:RATE"]
+
+
+def test_functions_that_can_reach_each_other_form_one_group(project: Project) -> None:
+    old = """
+        def a(): return middle()
+        def middle(): return b()
+        def b(): return 1
+        def alone(): return 1
+        class Shop:
+            def total(self): return self.tax() + 1
+            def tax(self): return 1
+        """
+    project.commit(app=old)
+    project.commit(
+        app=old.replace("def a(): return middle()", "def a(): return 0 + middle()")
+        .replace("def b(): return 1", "def b(): return 2")
+        .replace("def alone(): return 1", "def alone(): return 2")
+        .replace("self.tax() + 1", "1 + self.tax()")
+        .replace("def tax(self): return 1", "def tax(self): return 2")
+    )
+    groups = sorted(project.plan().groups.values())
+    assert groups == [["app:Shop.tax", "app:Shop.total"], ["app:a", "app:b"], ["app:alone"]]
+
+
+def test_callers_of_an_unsupported_function_are_unsupported(project: Project) -> None:
+    project.commit(app="def a(): return b()\ndef b(x=1): return x\n")
+    project.commit(app="def a(): return 0 + b()\ndef b(x=1, y=2): return x\n")
+    plan = project.plan()
+    assert "calls app:b, which can't go on probation" in reasons(plan, "a")
+
+
+def test_cache_above_a_changed_function(project: Project) -> None:
+    text = """
+        import functools
+        @functools.lru_cache
+        def cached(n): return inner(n)
+        def inner(n): return n
+        """
+    project.commit(app=text)
+    project.commit(app=text.replace("def inner(n): return n", "def inner(n): return n + 1"))
+    assert "called by app:cached, which caches" in reasons(project.plan(), "inner")
+
+
+def test_group_identity_follows_the_code(project: Project) -> None:
+    project.commit(app="def f(): return 1")
+    project.commit(app="def f(): return 2")
+    first = set(project.plan().groups)
+    project.commit(app="def f(): return 2  # a comment")
+    assert set(project.plan("HEAD~2").groups) == first
+    project.commit(app="def f(): return 3")
+    assert set(project.plan("HEAD~3").groups) != first
+
+
+def test_only_ai_uses_commit_markers(project: Project) -> None:
+    text = "def a():\n    return 1\n\ndef b():\n    return 1\n\ndef c():\n    return 1\n"
+    base = project.commit(app=text)
+    text = text.replace("def a():\n    return 1", "def a():\n    return 2")
+    project.commit("tweak\n\nCo-Authored-By: Claude <noreply@anthropic.com>", app=text)
+    text = text.replace("def b():\n    return 1", "def b():\n    return 2")
+    project.commit("by a person", app=text)
+    text = text.replace("def c():\n    return 1", "def c():\n    return 2")
+    project.commit("bump", author="renovate[bot] <bot@example.com>", app=text)
+    plan = project.plan(base, only_ai=True)
+    assert supported(plan) == ["a", "c"]
+    assert plan.skipped == ["app:b"]
+
+
+def test_unpromoted_version_is_carried_to_the_next_release(project: Project) -> None:
+    from probation.bundle import Bundle
+
+    project.commit(app="def f(): return 1\ndef g(): return 1\n")
+    project.commit(app="def f(): return 2\ndef g(): return 1\n")
+    bundle = Bundle.from_plan(project.plan())
+    project.commit(app="def f(): return 2\ndef g(): return 5\n")
+    assert supported(project.plan()) == ["g"]  # f would go live unproven
+    plan = project.plan(older=bundle.unfinished([]))
+    assert supported(plan) == ["f", "g"]
+    assert plan.carried == ["app:f"]
+    assert set(bundle.groups) <= set(plan.groups)  # same code, so its evidence continues
+    assert supported(project.plan(older=bundle.unfinished(bundle.groups))) == ["g"]

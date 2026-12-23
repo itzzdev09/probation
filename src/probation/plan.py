@@ -1,0 +1,403 @@
+"""What goes on probation, what can't, and why."""
+
+from __future__ import annotations
+
+import ast
+import fnmatch
+import tomllib
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .errors import ProbationError
+from .gitio import Repo
+from .graph import App, Refs
+from .loader import group_id
+from .rules import UNSAFE_METHODS, Rules
+from .source import (
+    Function,
+    Module,
+    changed_lines,
+    normal_form,
+    parse_module,
+)
+
+_DEFAULT_EXCLUDE = (
+    "tests/*", "*/tests/*", "test/*", "test_*.py", "*/test_*.py", "*_test.py", "conftest.py",
+    "*/conftest.py", "setup.py", "docs/*", "examples/*", "*/migrations/*",
+)  # fmt: skip
+
+
+@dataclass(frozen=True, slots=True)
+class Config:
+    """`[tool.probation]` in pyproject.toml."""
+
+    source: tuple[str, ...] = ()  # directories that hold top-level packages
+    exclude: tuple[str, ...] = ()  # path patterns to ignore
+    skip: tuple[str, ...] = ()  # functions to ship without probation
+    allow: tuple[str, ...] = ()  # libraries known to have no effects
+
+    @classmethod
+    def load(cls, root: Path) -> Config:
+        path = root / "pyproject.toml"
+        if not path.exists():
+            return cls()
+        section = tomllib.loads(path.read_text(encoding="utf-8")).get("tool", {})
+        section = section.get("probation", {})
+        unknown = set(section) - {"source", "exclude", "skip", "allow"}
+        if unknown:
+            raise ProbationError(f"unknown [tool.probation] settings: {', '.join(sorted(unknown))}")
+        return cls(**{key: tuple(value) for key, value in section.items()})
+
+
+@dataclass(slots=True)
+class Change:
+    """One existing function whose code changed."""
+
+    id: str  # "package.module:Class.method"
+    path: str
+    line: int
+    old: Function = field(repr=False)
+    new: Function = field(repr=False)
+    old_module: Module = field(repr=False)
+    reasons: list[str] = field(default_factory=list)  # why it can't go on probation
+    group: str = ""
+    lines: int = 0  # changed statements that need proof
+
+    @property
+    def supported(self) -> bool:
+        return not self.reasons
+
+
+@dataclass(slots=True)
+class Plan:
+    base: str
+    head: str
+    changes: list[Change]
+    groups: dict[str, list[str]]
+    values: list[str]  # changed module-level definitions, which nothing protects
+    new_functions: list[str]
+    removed_functions: list[str]
+    skipped: list[str]  # by configuration, or not written by AI with --only-ai
+    unparsed: list[str]
+    carried: list[str] = field(default_factory=list)  # older than base, see `older`
+
+    @property
+    def on_probation(self) -> list[Change]:
+        return [c for c in self.changes if c.supported]
+
+    @property
+    def unsupported(self) -> list[Change]:
+        return [c for c in self.changes if not c.supported]
+
+
+def make_plan(
+    repo: Repo, base: str, head: str = "HEAD", *, config: Config | None = None,
+    only_ai: bool = False, older: Mapping[str, str] | None = None,
+) -> Plan:  # fmt: skip
+    """Compare two commits.
+
+    `older` maps functions to old source files from an earlier release. A function that
+    release never promoted must be compared with that version, not with `base`, which
+    already contains the unproven one.
+    """
+    config = config or Config.load(repo.root)
+    head_sha = repo.commit(head)
+    base_sha = repo.merge_base(base, head_sha)
+    before, bad_before = _read(repo, base_sha, config)
+    after, bad_after = _read(repo, head_sha, config)
+    plan = compare_modules(before, after, config, older)
+    plan.base, plan.head = base_sha, head_sha
+    plan.unparsed = sorted(bad_before | bad_after)
+    if only_ai:
+        _keep_ai_changes(repo, plan)
+        _finish(plan, after, config)
+    return plan
+
+
+def _read(repo: Repo, commit: str, config: Config) -> tuple[dict[str, Module], set[str]]:
+    patterns = (*_DEFAULT_EXCLUDE, *config.exclude)
+    paths = [
+        p for p in repo.python_files(commit) if not any(fnmatch.fnmatch(p, x) for x in patterns)
+    ]
+    modules: dict[str, Module] = {}
+    bad: set[str] = set()
+    for path, source in repo.read(commit, paths).items():
+        name = module_name(path, config.source)
+        if name is None:
+            continue
+        try:
+            modules[name] = parse_module(name, path, source)
+        except (SyntaxError, ValueError):
+            bad.add(path)
+    return modules, bad
+
+
+def module_name(path: str, roots: Iterable[str]) -> str | None:
+    """`src/shop/cart.py` -> `shop.cart`."""
+    chosen = [r.strip("/") for r in roots if r.strip("/") not in ("", ".")]
+    for root in chosen or ["src"]:
+        if path.startswith(root + "/"):
+            path = path[len(root) + 1 :]
+            break
+    else:
+        if chosen and "." not in roots:
+            return None
+    parts = path.removesuffix(".py").split("/")
+    if parts[-1] == "__init__":
+        parts.pop()
+    if not parts or not all(p.isidentifier() for p in parts):
+        return None
+    return ".".join(parts)
+
+
+def compare_modules(
+    before: Mapping[str, Module], after: Mapping[str, Module], config: Config | None = None,
+    older: Mapping[str, str] | None = None,
+) -> Plan:  # fmt: skip
+    config = config or Config()
+    plan = Plan("", "", [], {}, [], [], [], [], [])
+    parsed: dict[str, Module] = {}
+    origins: dict[str, Module] = {}
+    for fid, source in (older or {}).items():
+        if source not in parsed:
+            name = fid.partition(":")[0]
+            parsed[source] = parse_module(name, name.replace(".", "/") + ".py", source)
+        origins[fid] = parsed[source]
+    for name, new in sorted(after.items()):
+        old = before.get(name)
+        if old is None:
+            plan.new_functions += [f"{name}:{q}" for q in new.functions]
+            continue
+        for qualname, function in new.functions.items():
+            fid = f"{name}:{qualname}"
+            origin = origins.get(fid, old)
+            previous = origin.functions.get(qualname)
+            if previous is None:
+                plan.new_functions.append(fid)
+            elif normal_form(previous.node) != normal_form(function.node):
+                if fid in config.skip:
+                    plan.skipped.append(fid)
+                    continue
+                if fid in origins:
+                    plan.carried.append(fid)
+                removed, added = changed_lines(previous.node, function.node)
+                plan.changes.append(
+                    Change(
+                        fid, new.path, function.node.lineno, previous, function, origin,
+                        lines=len(removed) + len(added),
+                    )
+                )  # fmt: skip
+        plan.removed_functions += [f"{name}:{q}" for q in old.functions if q not in new.functions]
+        versions = [old, *(m for fid, m in origins.items() if fid.partition(":")[0] == name)]
+        plan.values += sorted(
+            {f"{name}:{v}" for m in versions for v, form in m.values.items()
+             if new.values.get(v) != form}
+        )  # fmt: skip
+    for name, old in before.items():
+        if name not in after:
+            plan.removed_functions += [f"{name}:{q}" for q in old.functions]
+    _finish(plan, after, config)
+    return plan
+
+
+def _finish(plan: Plan, after: Mapping[str, Module], config: Config) -> None:
+    """Decide what is supported, and form the groups."""
+    app = App(after)
+    changed = {c.id: c for c in plan.changes}
+    skipped = set(plan.skipped)
+    changed_values = {(v.partition(":")[0], v.partition(":")[2]) for v in plan.values}
+    old_refs = {c.id: app.read(c.id.partition(":")[0], c.old) for c in plan.changes}
+    new_refs = {c.id: app.refs(c.id) for c in plan.changes}
+    both = {fid: _union(old_refs[fid], new_refs[fid]) for fid in changed}
+    rules = Rules(config.allow)
+    for change in plan.changes:
+        change.reasons = _shape_problems(change)
+        old_side = {change.id: old_refs[change.id], **app.reachable(old_refs[change.id], old_refs)}
+        change.reasons += _missing(change, old_refs[change.id], app, after)
+        change.reasons += _stale_values(change.id, old_side, changed_values)
+        everything = {change.id: both[change.id], **app.reachable(both[change.id], both)}
+        change.reasons += _effects(change.id, everything, rules)
+        for other in sorted(skipped & everything.keys()):
+            change.reasons.append(f"calls {other}, which changed but is skipped")
+    _cached_callers(app, changed, both)
+    # Old A must call old B. If B has no usable old version, A can't be tested either.
+    reach = {fid: set(app.reachable(both[fid], both)) & changed.keys() for fid in changed}
+    bad = {c.id for c in plan.changes if c.reasons}
+    for change in plan.changes:
+        if not change.reasons:
+            blockers = sorted((reach[change.id] & bad) - {change.id})
+            if blockers:
+                change.reasons.append(f"calls {blockers[0]}, which can't go on probation")
+    _group(plan, reach)
+
+
+def _union(a: Refs, b: Refs) -> Refs:
+    return Refs(
+        a.functions | b.functions, a.values | b.values, a.external | b.external,
+        a.methods | b.methods, a.own_methods | b.own_methods, a.effects | b.effects,
+    )  # fmt: skip
+
+
+def _shape_problems(change: Change) -> list[str]:
+    old, new = change.old, change.new
+    problems = []
+    if new.copies > 1 or old.copies > 1:
+        problems.append("is defined more than once under this name")
+    if new.node.name in UNSAFE_METHODS:
+        problems.append(f"{new.node.name} is used by the comparison itself")
+    if old.is_generator or new.is_generator:
+        problems.append("is a generator")
+    if old.is_async != new.is_async:
+        problems.append("changed between sync and async")
+    decorators = [ast.dump(d) for d in new.node.decorator_list]
+    if [ast.dump(d) for d in old.node.decorator_list] != decorators:
+        problems.append("has changed decorators")
+    if any("cache" in ast.unparse(d).lower() for d in new.node.decorator_list):
+        problems.append("is cached, so one version's results would be served by the other")
+    if not problems:
+        problem = _signature_problem(old, new)
+        if problem:
+            problems.append(problem)
+    return problems
+
+
+def _signature_problem(old: Function, new: Function) -> str | None:
+    """Every call that is valid for the new version must be valid for the old one."""
+    a, b = _parameters(old), _parameters(new)
+    for name, (kind, position, optional) in b.items():
+        if name not in a:
+            return f"has a new parameter {name}, which the old version doesn't accept"
+        old_kind, old_position, old_optional = a[name]
+        if (kind, position) != (old_kind, old_position):
+            return f"takes parameter {name} differently"
+        if optional and not old_optional:
+            return f"no longer requires {name}, which the old version needs"
+    for name, (_, _, optional) in a.items():
+        if name not in b and not optional:
+            return f"no longer takes {name}, which the old version needs"
+    return None
+
+
+def _parameters(function: Function) -> dict[str, tuple[str, int, bool]]:
+    arguments = function.node.args
+    positional = [*arguments.posonlyargs, *arguments.args]
+    first_optional = len(positional) - len(arguments.defaults)
+    out = {
+        a.arg: (
+            "positional-only" if i < len(arguments.posonlyargs) else "positional",
+            i,
+            i >= first_optional,
+        )
+        for i, a in enumerate(positional)
+    }
+    for a, default in zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True):
+        out[a.arg] = ("keyword", 0, default is not None)
+    for star, extra in (("*", arguments.vararg), ("**", arguments.kwarg)):
+        if extra is not None:
+            out[star + extra.arg] = (star, 0, True)
+    return out
+
+
+def _missing(change: Change, refs: Refs, app: App, after: Mapping[str, Module]) -> list[str]:
+    """Names the old version uses that no longer exist."""
+    module = change.id.partition(":")[0]
+    if any(
+        isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names)
+        for n in ast.walk(after[module].tree)
+    ):
+        return []  # can't tell statically; checked again when the old code is loaded
+    gone = []
+    old, new = change.old_module, after[module]
+    known = set(old.values) | set(old.functions) | set(old.classes)
+    for _, name in sorted(v for v in refs.values if v[0] == module):
+        if name in known and app.lookup(module, name) is None and name not in new.values:
+            gone.append(name)
+    if change.old.owner:
+        for name in sorted(refs.own_methods):
+            if f"{change.old.owner}.{name}" in old.functions:
+                gone.append(f"self.{name}")
+    return [f"the old version uses {name}, which no longer exists" for name in gone]
+
+
+def _stale_values(
+    fid: str, reach: Mapping[str, Refs], changed_values: set[tuple[str, str]]
+) -> list[str]:
+    for name, refs in reach.items():
+        hit = sorted(refs.values & changed_values)
+        if hit:
+            value = ".".join(hit[0])
+            through = "" if name == fid else f" through {name}"
+            return [f"the old version reads {value}{through}, which also changed"]
+    return []
+
+
+def _effects(fid: str, reach: Mapping[str, Refs], rules: Rules) -> list[str]:
+    for name, refs in reach.items():
+        through = "" if name == fid else f"calls {name}, which "
+        for effect in sorted(refs.effects):
+            return [f"{through}{effect}"]
+        for dotted in sorted(refs.external):
+            problem = rules.refuses(dotted)
+            if problem:
+                return [f"{through}{problem}"]
+    return []
+
+
+def _cached_callers(app: App, changed: dict[str, Change], both: dict[str, Refs]) -> None:
+    """A cache above a changed function would hand one version's result to the other."""
+    for name, module in app.modules.items():
+        for function in module.functions.values():
+            fid = f"{name}:{function.qualname}"
+            if fid in changed or not any(
+                "cache" in ast.unparse(d).lower() for d in function.node.decorator_list
+            ):
+                continue
+            for reached in app.reachable(app.refs(fid), both):
+                if reached in changed:
+                    reason = f"is called by {fid}, which caches its result"
+                    if reason not in changed[reached].reasons:
+                        changed[reached].reasons.append(reason)
+
+
+def _group(plan: Plan, reach: dict[str, set[str]]) -> None:
+    """Functions that can reach each other are promoted together."""
+    supported = {c.id: c for c in plan.on_probation}
+    parent = {fid: fid for fid in supported}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            x = parent[x]
+        return x
+
+    for fid in supported:
+        for other in reach[fid]:
+            if other in supported:
+                parent[find(fid)] = find(other)
+    members: dict[str, list[str]] = {}
+    for fid in sorted(supported):
+        members.setdefault(find(fid), []).append(fid)
+    plan.groups = {}
+    for ids in members.values():
+        gid = group_id([(i, supported[i].old, supported[i].new) for i in ids])
+        plan.groups[gid] = ids
+        for fid in ids:
+            supported[fid].group = gid
+
+
+def _keep_ai_changes(repo: Repo, plan: Plan) -> None:
+    """Drop changes that no AI-marked commit touched."""
+    kept = []
+    for change in plan.changes:
+        node = change.new.node
+        commits = {c.sha: c for c in repo.commits(plan.base, plan.head, change.path)}
+        touched = repo.last_commits(
+            plan.base, plan.head, change.path, node.lineno, node.end_lineno or node.lineno
+        )
+        # A change that only removed lines leaves nothing to blame: consider every commit.
+        relevant = [commits[s] for s in touched if s in commits] or list(commits.values())
+        if any(c.by_ai for c in relevant):
+            kept.append(change)
+        else:
+            plan.skipped.append(change.id)
+    plan.changes = kept

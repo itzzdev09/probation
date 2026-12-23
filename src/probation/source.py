@@ -188,11 +188,12 @@ def _span(node: ast.stmt) -> Span:
 
 def changed_defaults(old: FunctionNode, new: FunctionNode) -> tuple[str, ...]:
     """Parameters whose default value changed. No line of the body shows this."""
-    a, b = _defaults(old), _defaults(new)
+    a, b = default_texts(old), default_texts(new)
     return tuple(name for name in b if name in a and a[name] != b[name])
 
 
-def _defaults(function: FunctionNode) -> dict[str, str]:
+def default_texts(function: FunctionNode) -> dict[str, str]:
+    """Parameter name -> normal form of its default value."""
     arguments = function.args
     positional = [a.arg for a in (*arguments.posonlyargs, *arguments.args)]
     pairs = list(zip(positional[::-1], arguments.defaults[::-1], strict=False))
