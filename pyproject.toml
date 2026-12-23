@@ -49,7 +49,7 @@ extend-exclude = ["eval/service"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
-ignore = ["SIM105", "RUF001", "RUF002", "RUF003", "B010", "B009"]
+ignore = ["SIM105", "SIM905", "RUF001", "RUF002", "RUF003", "B010", "B009"]
 
 [tool.mypy]
 python_version = "3.12"
