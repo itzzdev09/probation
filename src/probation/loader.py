@@ -1,0 +1,198 @@
+"""Turning old source text into a function that runs inside the live module."""
+
+from __future__ import annotations
+
+import ast
+import builtins
+import dis
+import hashlib
+import inspect
+import types
+from collections.abc import Iterable, Iterator
+from typing import Any
+
+from . import versions
+from .context import Version
+from .errors import Unsupported
+from .runtime import Group, Member, parameter_names
+from .source import (
+    Function,
+    Module,
+    changed_defaults,
+    changed_lines,
+    find_code,
+    normal_form,
+    provable,
+)
+
+
+def unwrap(value: Any) -> types.FunctionType:
+    """The plain function under decorators, properties and method wrappers."""
+    seen = 0
+    while not isinstance(value, types.FunctionType) or hasattr(value, "__wrapped__"):
+        seen += 1
+        inner = (
+            getattr(value, "__wrapped__", None)
+            or getattr(value, "__func__", None)
+            or getattr(value, "fget", None)
+        )
+        if inner is None or seen > 20:
+            raise Unsupported("the function can't be found under its decorators")
+        value = inner
+    return value
+
+
+def find_live(module: types.ModuleType, qualname: str) -> tuple[types.FunctionType, type | None]:
+    """The live function and, for a method, its class."""
+    owner: Any = module
+    *parents, name = qualname.split(".")
+    for parent in parents:
+        owner = getattr(owner, parent, None)
+        if not isinstance(owner, type):
+            raise Unsupported(f"class {parent} is not in the running module")
+    if name.startswith("__") and not name.endswith("__") and parents:
+        name = f"_{parents[-1].lstrip('_')}{name}"
+    value = vars(owner).get(name)
+    if value is None:
+        raise Unsupported("the function is not in the running module")
+    function = unwrap(value)
+    if function.__code__.co_qualname != qualname:
+        raise Unsupported(f"the running module has {function.__code__.co_qualname} in its place")
+    return function, owner if isinstance(owner, type) else None
+
+
+def _codes(code: types.CodeType) -> Iterator[types.CodeType]:
+    yield code
+    for const in code.co_consts:
+        if isinstance(const, types.CodeType):
+            yield from _codes(const)
+
+
+def missing_names(code: types.CodeType, namespace: dict[str, Any]) -> list[str]:
+    """Global names, and attributes of modules, that the code uses but no longer exist."""
+    missing: list[str] = []
+    known = vars(builtins)
+    for part in _codes(code):
+        previous: Any = None
+        for instruction in dis.get_instructions(part):
+            if instruction.opname in ("LOAD_GLOBAL", "LOAD_NAME"):
+                name = instruction.argval
+                if name not in namespace and name not in known:
+                    missing.append(name)
+                previous = namespace.get(name)
+            elif instruction.opname in ("LOAD_ATTR", "LOAD_METHOD"):
+                name = instruction.argval
+                if isinstance(previous, types.ModuleType):
+                    if not hasattr(previous, name):
+                        missing.append(f"{previous.__name__}.{name}")
+                    previous = getattr(previous, name, None)
+                else:
+                    previous = None
+            elif instruction.opname != "PUSH_NULL":
+                previous = None
+    return sorted(set(missing))
+
+
+def load_old(
+    source: str, function: Function, live: types.FunctionType, owner: type | None, path: str
+) -> types.FunctionType:
+    """Build the old version so that it runs against the live module's globals."""
+    compiled = compile(source, path, "exec", dont_inherit=True)
+    code = find_code(compiled, function.qualname)
+    if code is None:
+        raise Unsupported("the old version can't be found in the old source")
+    missing = missing_names(code, live.__globals__)
+    if missing:
+        raise Unsupported(f"the old version uses names that no longer exist: {', '.join(missing)}")
+    cells = []
+    for name in code.co_freevars:
+        if name != "__class__" or owner is None:
+            raise Unsupported(f"the old version is a closure over {name}")
+        cells.append(types.CellType(owner))
+    old = types.FunctionType(code, live.__globals__, live.__name__, None, tuple(cells))
+    old.__defaults__, old.__kwdefaults__ = _defaults(function, live, owner)
+    old.__qualname__, old.__module__ = live.__qualname__, live.__module__
+    return old
+
+
+def _defaults(
+    function: Function, live: types.FunctionType, owner: type | None
+) -> tuple[tuple[Any, ...] | None, dict[str, Any] | None]:
+    arguments = function.node.args
+    local = dict(vars(owner)) if owner is not None else {}
+
+    def value(name: str, node: ast.expr) -> Any:
+        # Reuse the live object if it is the same expression, so sentinels keep working.
+        try:
+            current = inspect.signature(live).parameters.get(name)
+            text = ast.dump(node)
+            if current is not None and _live_default_text(live).get(name) == text:
+                return current.default
+            return eval(compile(ast.Expression(node), "<default>", "eval"), live.__globals__, local)
+        except Exception as exc:
+            raise Unsupported(f"the old default of {name} can't be evaluated") from exc
+
+    positional = [a.arg for a in (*arguments.posonlyargs, *arguments.args)]
+    named = positional[len(positional) - len(arguments.defaults) :]
+    defaults = tuple(value(n, d) for n, d in zip(named, arguments.defaults, strict=True))
+    keywords = {
+        a.arg: value(a.arg, d)
+        for a, d in zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)
+        if d is not None
+    }
+    return defaults or None, keywords or None
+
+
+_default_texts: dict[types.CodeType, dict[str, str]] = {}
+
+
+def _live_default_text(live: types.FunctionType) -> dict[str, str]:
+    return _default_texts.get(live.__code__, {})
+
+
+def group_id(members: Iterable[tuple[str, Function, Function]]) -> str:
+    """Identity of a group: a hash of the old and new code of all its functions."""
+    parts = sorted(
+        f"{name}\n{normal_form(old.node)}\n{normal_form(new.node)}" for name, old, new in members
+    )
+    return hashlib.sha256("\n\n".join(parts).encode()).hexdigest()[:16]
+
+
+def make_member(
+    member_id: str, group: Group, old_module: Module, new_module: Module, qualname: str,
+    live: types.FunctionType, owner: type | None,
+) -> Member:  # fmt: skip
+    """Load the old version of `live` and work out which lines need proof."""
+    old, new = old_module.functions[qualname], new_module.functions[qualname]
+    _default_texts[live.__code__] = _texts(new)
+    old_function = load_old(old_module.source, old, live, owner, f"{new_module.path} (before)")
+    return assemble(member_id, group, old, new, old_function, live)
+
+
+def _texts(function: Function) -> dict[str, str]:
+    from .source import _defaults as texts
+
+    return texts(function.node)
+
+
+def assemble(
+    member_id: str, group: Group, old: Function, new: Function,
+    old_function: types.FunctionType, live: types.FunctionType,
+) -> Member:  # fmt: skip
+    removed, added = changed_lines(old.node, new.node)
+    old_lines = provable(removed, old_function.__code__)
+    new_lines = provable(added, live.__code__)
+    member = Member(
+        id=member_id,
+        old=versions.Runnable(old_function, member_id, Version.OLD, old_lines),
+        new=versions.Runnable(live, member_id, Version.NEW, new_lines),
+        is_async=inspect.iscoroutinefunction(live),
+        names=parameter_names(live),
+        defaults=changed_defaults(old.node, new.node),
+        group=group,
+    )
+    group.members.append(member)
+    group.lines |= {(member_id, int(Version.OLD), n) for n in old_lines}
+    group.lines |= {(member_id, int(Version.NEW), n) for n in new_lines}
+    group.lines |= {member.default_line(name) for name in member.defaults}
+    return member
