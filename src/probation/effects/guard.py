@@ -1,0 +1,299 @@
+"""Default deny: stop shadow code from reaching anything without an adapter.
+
+While a call is being recorded, an uncontrolled effect is allowed (it is the served
+version's own work) but the tape is marked unusable. While a tape is being replayed,
+the effect is refused.
+
+Audit hooks only see new connections and newly opened files. Writes on a socket that
+is already open raise no event, so the socket, transport and queue methods are
+wrapped as well. `experiments/audit_hook_gaps.py` shows what each layer catches, and
+`kernel.py` is the backstop underneath.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import builtins
+import concurrent.futures
+import concurrent.futures.thread
+import functools
+import logging
+import os
+import queue
+import socket
+import ssl
+import sys
+import threading
+from collections.abc import Callable
+from typing import Any
+
+from ..context import ACTIVE, BYPASS, Frame, Mode, bypass, effect_frame
+from ..errors import UncontrolledEffect
+from .patching import Patcher
+
+_WATCHED = frozenset(
+    {
+        "socket.connect", "socket.bind", "socket.sendto", "socket.sendmsg", "socket.getaddrinfo",
+        "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork",
+        "os.forkpty", "os.kill", "os.killpg", "os.startfile", "os.putenv", "os.unsetenv",
+        "os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.link", "os.symlink", "os.truncate",
+        "os.chmod", "os.chown", "os.utime", "os.chdir", "os.setxattr", "os.removexattr",
+        "shutil.copyfile", "shutil.move", "shutil.rmtree", "shutil.make_archive",
+        "smtplib.connect", "smtplib.send", "ftplib.connect", "ftplib.sendcmd", "imaplib.open",
+        "imaplib.send", "poplib.connect", "nntplib.connect", "telnetlib.Telnet.open",
+        "urllib.Request", "http.client.connect", "http.client.send", "sqlite3.connect",
+        "webbrowser.open", "winreg.SetValue", "winreg.CreateKey", "winreg.DeleteKey",
+        "signal.pthread_kill", "syslog.syslog", "ctypes.dlopen", "_winapi.CreateProcess",
+        "_thread.start_new_thread", "_thread.start_joinable_thread",
+    }
+)  # fmt: skip
+_WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+
+_enabled = False
+_hook_added = False
+
+
+def check(what: str) -> None:
+    """Refuse `what` in a shadow run, or mark the recording as unusable."""
+    frame = effect_frame()
+    if frame is None:
+        return
+    if frame.mode is Mode.REPLAY:
+        refuse(frame, what)
+    assert frame.tape is not None
+    frame.tape.note_uncontrolled(what)
+
+
+def refuse(frame: Frame, what: str) -> None:
+    if frame.replay is not None:
+        frame.replay.block(what)
+    raise UncontrolledEffect(what)
+
+
+def _audit(event: str, args: tuple[Any, ...]) -> None:
+    if not _enabled:
+        return
+    if event == "open":
+        if effect_frame() is None:
+            return
+        path, mode, flags = args
+        writes = (isinstance(mode, str) and any(c in mode for c in "wax+")) or (
+            isinstance(flags, int) and flags & _WRITE_FLAGS
+        )
+        if writes:
+            if "__pycache__" in str(path):
+                # An import inside shadow code. importlib ignores this error.
+                raise PermissionError("shadow code can't write bytecode")
+            check("open a file for writing")
+    elif event in _WATCHED:
+        check(event)
+
+
+def _guarded(real: Callable[..., Any], what: str) -> Callable[..., Any]:
+    active, is_bypassed, live = ACTIVE.get, BYPASS.get, Mode.LIVE
+
+    @functools.wraps(real)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        frame = active()
+        if frame is not None and frame.mode is not live and not is_bypassed():
+            check(what)
+        return real(*args, **kwargs)
+
+    return wrapper
+
+
+def guard_methods(patcher: Patcher, owner: Any, what: str, names: tuple[str, ...]) -> None:
+    for name in names:
+        real = getattr(owner, name, None)
+        if real is not None:
+            patcher.set(owner, name, _guarded(real, f"{what}.{name}"))
+
+
+_SOCKET_IO = (
+    "send", "sendall", "sendto", "sendmsg", "sendfile", "connect", "connect_ex", "bind",
+    "listen", "accept", "recv", "recv_into", "recvfrom", "recvfrom_into", "recvmsg",
+    "shutdown", "close", "detach",
+)  # fmt: skip
+
+
+def _patch_io(patcher: Patcher) -> None:
+    guard_methods(patcher, socket.socket, "socket", _SOCKET_IO)
+    guard_methods(
+        patcher, ssl.SSLSocket, "ssl", ("send", "sendall", "write", "read", "recv", "recv_into")
+    )
+    guard_methods(patcher, os, "os", ("write", "writev", "pwrite", "pwritev", "sendfile"))
+
+    from asyncio import base_events, selector_events, sslproto
+
+    transports: list[tuple[Any, tuple[str, ...]]] = [
+        (getattr(selector_events, "_SelectorSocketTransport", None), ("write", "writelines")),
+        (getattr(selector_events, "_SelectorDatagramTransport", None), ("sendto",)),
+        (getattr(sslproto, "_SSLProtocolTransport", None), ("write", "writelines", "close")),
+        (asyncio.StreamWriter, ("write", "writelines", "write_eof", "close")),
+    ]
+    if sys.platform == "win32":
+        from asyncio import proactor_events
+
+        transports += [
+            (getattr(proactor_events, name, None), ("write", "writelines", "sendto"))
+            for name in ("_ProactorBaseWritePipeTransport", "_ProactorDatagramTransport")
+        ]
+    for owner, names in transports:
+        if owner is not None:
+            guard_methods(patcher, owner, "transport", names)
+    guard_methods(
+        patcher,
+        base_events.BaseEventLoop,
+        "event loop",
+        ("create_connection", "create_datagram_endpoint", "create_server", "subprocess_exec",
+         "subprocess_shell"),
+    )  # fmt: skip
+
+    real = base_events.BaseEventLoop.call_soon_threadsafe
+
+    def call_soon_threadsafe(self: Any, callback: Any, *args: Any, context: Any = None) -> Any:
+        frame = effect_frame()
+        if (
+            frame is not None
+            and frame.mode is Mode.REPLAY
+            and not getattr(self, "probation_shadow", False)
+        ):
+            refuse(frame, "call into another event loop")
+        return real(self, callback, *args, context=context)
+
+    patcher.set(base_events.BaseEventLoop, "call_soon_threadsafe", call_soon_threadsafe)
+
+
+# -- queues: a shared queue hands work to someone who will really do it ------------
+
+
+def _patch_queues(patcher: Patcher) -> None:
+    for owner, method in ((queue.Queue, "put"), (asyncio.Queue, "put_nowait")):
+        _patch_queue(patcher, owner, method)
+
+
+def _patch_queue(patcher: Patcher, owner: Any, method: str) -> None:
+    real_init, real_put = owner.__init__, getattr(owner, method)
+
+    @functools.wraps(real_init)
+    def init(self: Any, *args: Any, **kwargs: Any) -> None:
+        real_init(self, *args, **kwargs)
+        frame = effect_frame()
+        if frame is not None:
+            self._probation_frame = frame  # made during this call, so private to it
+
+    @functools.wraps(real_put)
+    def put(self: Any, *args: Any, **kwargs: Any) -> Any:
+        frame = effect_frame()
+        if frame is not None and getattr(self, "_probation_frame", None) is not frame:
+            check("put on a shared queue")
+        return real_put(self, *args, **kwargs)
+
+    patcher.set(owner, "__init__", init)
+    patcher.set(owner, method, put)
+
+
+# -- threads: carry the version across ---------------------------------------------
+
+
+def _patch_threads(patcher: Patcher) -> None:
+    pool = concurrent.futures.ThreadPoolExecutor
+    real_submit = pool.submit
+    real_start = threading.Thread.start
+    pool_worker = getattr(concurrent.futures.thread, "_worker", None)
+
+    def submit(self: Any, fn: Any, /, *args: Any, **kwargs: Any) -> Any:
+        frame = ACTIVE.get()
+        if frame is None:
+            return real_submit(self, fn, *args, **kwargs)
+        if frame.mode is Mode.REPLAY and not BYPASS.get():
+            return _run_inline(fn, args, kwargs)
+        return real_submit(self, _carry(frame, fn), *args, **kwargs)
+
+    def start(self: threading.Thread) -> None:
+        frame = ACTIVE.get()
+        # Pool threads outlive the call that happens to create them; `submit` handles them.
+        if frame is None or getattr(self, "_target", None) is pool_worker or BYPASS.get():
+            with bypass():
+                return real_start(self)
+        self.run = _carry(frame, self.run)  # type: ignore[method-assign]
+        if frame.mode is Mode.REPLAY:
+            self.daemon = True
+        with bypass():
+            return real_start(self)
+
+    patcher.set(pool, "submit", submit)
+    patcher.set(threading.Thread, "start", start)
+    guard_methods(patcher, concurrent.futures.ProcessPoolExecutor, "process pool", ("submit",))
+
+
+def _carry(frame: Frame, fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Run `fn` in another thread as part of `frame`."""
+    tape = frame.tape if frame.mode is Mode.RECORD else None
+    if tape is not None:
+        with tape.lock:
+            tape.pending += 1
+
+    def run(*args: Any, **kwargs: Any) -> Any:
+        token = ACTIVE.set(frame)
+        skip = BYPASS.set(False)
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            BYPASS.reset(skip)
+            ACTIVE.reset(token)
+            if tape is not None:
+                with tape.lock:
+                    tape.pending -= 1
+
+    return run
+
+
+def _run_inline(fn: Any, args: Any, kwargs: Any) -> concurrent.futures.Future[Any]:
+    """Shadow code must not occupy a live thread pool, so its tasks run right here."""
+    future: concurrent.futures.Future[Any] = concurrent.futures.Future()
+    future.set_running_or_notify_cancel()
+    try:
+        future.set_result(fn(*args, **kwargs))
+    except Exception as exc:
+        future.set_exception(exc)
+    return future
+
+
+# -- output ------------------------------------------------------------------------
+
+
+def _patch_output(patcher: Patcher) -> None:
+    """Shadow runs would duplicate every log line, so they stay silent."""
+    real_enabled, real_print = logging.Logger.isEnabledFor, builtins.print
+
+    def is_enabled(self: logging.Logger, level: int) -> bool:
+        frame = ACTIVE.get()
+        if frame is not None and frame.mode is Mode.REPLAY:
+            return False
+        return real_enabled(self, level)
+
+    def quiet_print(*args: Any, **kwargs: Any) -> None:
+        frame = ACTIVE.get()
+        if frame is None or frame.mode is not Mode.REPLAY:
+            real_print(*args, **kwargs)
+
+    patcher.set(logging.Logger, "isEnabledFor", is_enabled)
+    patcher.set(builtins, "print", quiet_print)
+
+
+def install(patcher: Patcher) -> None:
+    global _enabled, _hook_added
+    if not _hook_added:
+        sys.addaudithook(_audit)  # can't be removed, so it is switched off by a flag
+        _hook_added = True
+    _enabled = True
+    _patch_io(patcher)
+    _patch_queues(patcher)
+    _patch_threads(patcher)
+    _patch_output(patcher)
+
+
+def uninstall() -> None:
+    global _enabled
+    _enabled = False
