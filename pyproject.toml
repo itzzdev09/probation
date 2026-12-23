@@ -1,0 +1,62 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "probation"
+version = "0.1.0"
+description = "A trial period for AI-written code changes: the old function keeps serving while the new one proves itself on live traffic."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+authors = [{ name = "Devraj Pal" }]
+keywords = ["shadow-testing", "canary", "refactoring", "sequential-testing", "ai"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+httpx = ["httpx>=0.27"]
+postgres = ["psycopg>=3.2", "psycopg-pool>=3.2"]
+fastapi = ["fastapi>=0.110"]
+dev = [
+  "pytest>=8", "ruff>=0.6", "mypy>=1.11", "httpx>=0.27", "fastapi>=0.110",
+  "uvicorn>=0.30", "psycopg[binary]>=3.2", "psycopg-pool>=3.2",
+]
+
+[project.scripts]
+probation = "probation.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/itzzdev09/probation"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/probation"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["eval/service"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["SIM105", "RUF001", "RUF002", "RUF003", "B010", "B009"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["probation"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["httpx.*", "psycopg.*", "psycopg_pool.*"]
+ignore_missing_imports = true
