@@ -1,0 +1,328 @@
+# Design
+
+`probation` keeps the old version of a changed Python function in service while
+the new version is tested on the same live calls. The new version takes over
+only after enough evidence, and is rolled back automatically if it misbehaves.
+
+This document covers what already exists, how the tool works, what can go wrong,
+and what was rejected. Measured results are in the [README](../README.md) and
+[`eval/`](../eval).
+
+## 1. What already exists
+
+Checked in December 2026.
+
+| Tool | Level | Live traffic | Stops side effects | Decides by itself |
+|---|---|---|---|---|
+| [GitHub Scientist](https://github.com/github/scientist) (Ruby) | code block | yes | no: its README says to use it for reads | no |
+| [laboratory](https://github.com/joealcorn/laboratory) (Python port) | function | yes, inline | no | no |
+| [Diffy](https://github.com/opendiffy/diffy) | HTTP service | yes, via proxy | no: needs a separate deployment | verdict only |
+| [ShadowDiff](https://github.com/vishalrajofficial/ShadowDiff) | HTTP service | yes, via Envoy | rolls back SQL in a savepoint | no |
+| [playback](https://github.com/Optibus/playback) | operation | records live, replays offline | yes, for functions you decorate by hand | no |
+| [ZeroDiff](https://pypi.org/project/zerodiff/) | function | no: records, then replays in CI | no: "Side effects are not intercepted in v1" | CI exit code |
+| [TechGuardCoders/Canary](https://github.com/TechGuardCoders/Canary) | backend | yes | no | fixed error-rate thresholds |
+| [shadow-canary-router](https://github.com/Emmimal/shadow-canary-router) | ML model | yes | no | a fixed-sample significance test |
+
+**ZeroDiff is the closest.** It targets the same problem (is this AI rewrite
+equivalent?) and is further along on offline migration. It does not run in
+production, route users, or control side effects.
+
+**The gap.** None of these does all of the following for ordinary functions in a
+normal deploy: finds what changed from git, runs old and new on the same live
+call with side effects replayed, keeps versions consistent across nested calls,
+and promotes or rolls back using a rule that stays valid under constant checking.
+
+The individual ideas are not new. Two-version comparison is Scientist's, checking
+the old version against itself is Diffy's, record and replay is playback's, and
+the statistics are standard. The contribution is the combination, and handling
+the places where the parts interact.
+
+## 2. Overview
+
+```
+ CI                                   Production process
+ ──────────────────────────────       ───────────────────────────────────────────
+ git base..head                       live call
+   │ AST diff, call graph                │
+   ▼                                     ▼
+ plan  ── PR comment                  trampoline ── nested? ─► version already pinned
+   │                                     │ outermost
+   ▼                                     ▼
+ build ── probation.bundle.json ─►    route by stage ─► run old (or new, in canary)
+          old source + hashes            │ sampled: snapshot + record effects
+                                         ▼ bounded queue, drops when full
+                                      shadow thread: run the other version,
+                                         replaying effects, then judge
+                                         │ match / mismatch / inconclusive
+                                         ▼
+                                      SQLite store (shared by workers)
+                                         │ evidence, clusters, stage
+                                         ▼
+                                      SHADOW ─► CANARY 1→5→25→50% ─► PROMOTED
+                                         └────────────┴─ any time ──► ROLLED BACK
+```
+
+### How calls are intercepted
+
+At install time the function object's `__code__` is replaced by a small
+trampoline. The function object keeps its identity, so references taken earlier
+still go through it: `from billing import total`, FastAPI routes, decorator
+closures, bound methods. Replacing the module attribute would miss all of those.
+
+The old version is found by compiling the whole old source file (never running
+it) and taking the matching code object. That keeps name mangling, `super()`,
+`from __future__` flags and line numbers correct. It runs against the live
+module's globals.
+
+## 3. The hard problems
+
+### 3.1 Side effects
+
+While the served version runs on a sampled call, adapters record each external
+call and its response on a *tape*. The shadow run gets the responses from the
+tape and never reaches the real service.
+
+**`sys.addaudithook` is not enough.**
+[`experiments/audit_hook_gaps.py`](../experiments/audit_hook_gaps.py) checks this:
+
+| Action | Audit events | Linux thread filter |
+|---|---|---|
+| `socket.connect` | `socket.connect` | blocked |
+| `open(path, "w")` | `open` | blocked |
+| `socket.sendto` | `socket.sendto` | blocked |
+| `send` / `sendall`, open socket | **none** | blocked |
+| `os.write` to an open socket | **none** | blocked |
+| write to an open file | **none** | blocked |
+| `sqlite3` INSERT, open connection | **none** | blocked |
+| `psycopg` INSERT, open connection (C libpq) | **none** | blocked, but the caller hangs |
+| asyncio `StreamWriter.write`, open connection | **none** | not tested |
+
+A pooled database connection is the normal case, and it is invisible to audit
+hooks. So there are several layers:
+
+1. **Plan.** The functions a changed function can reach are scanned. A reference
+   to a library that has no adapter and isn't on the safe list denies shadowing,
+   with the reason. Unknown means no.
+2. **Install.** The same check runs on the real objects, since a global may hold
+   an open file or a raw connection.
+3. **Run time, Python.** Adapters replay `httpx`, `psycopg`, clock, random and
+   UUID calls. Everything else that writes is refused: an audit hook, plus patches
+   on socket methods, asyncio transports, `os.write`, queues and thread starts.
+4. **Run time, kernel (Linux).** Shadow threads install a seccomp filter that
+   denies the system calls that send data, write files or start processes. It
+   applies only to that thread and its children and can't be undone.
+
+A refused effect raises a `BaseException`, so `except Exception` can't hide it,
+and it also marks the run. The run is then inconclusive even if something
+swallowed the exception, and the function stops being shadowed.
+
+Layer 4 is a backstop. It protects the outside world, not the connection object:
+a libpq call that is refused mid-write can leave that connection unusable. That
+is why layers 1–3 refuse first.
+
+**What counts as the same.** Writes must match in order. Reads may be reordered
+between two writes, but not across one. A missing, extra or different call is an
+effect mismatch. The clock is different: an extra clock read returns the last
+recorded time, because that is a correct answer; it is not an external change.
+
+**Clock.** `datetime.now` belongs to a C type and can't be patched normally.
+Tools like freezegun swap the class for a subclass, which breaks identity checks
+such as pydantic's `tp is datetime`. Instead the entry in the type's dictionary
+is replaced and `PyType_Modified` is called, and the result is verified at
+install. If it doesn't work, the clock is treated as uncontrolled.
+
+### 3.2 Mixed versions
+
+A `ContextVar` holds the active version. The outermost changed function sets it,
+and nested changed functions follow it, so old A always calls old B. `ContextVar`s
+follow `await` and `asyncio.create_task`, but not `ThreadPoolExecutor.submit` or
+`threading.Thread`, so those two are wrapped to carry the version across.
+
+Changed functions that can reach each other, including through unchanged
+functions, form a **group**. A group has one stage and is promoted or rolled back
+as a unit. The static call graph can miss dynamic calls, so when a call crosses
+groups at run time the two groups are linked in the store and from then on behave
+as one: the least advanced stage applies to both, and a rollback hits both.
+
+A change is **unsupported** when the old version can't be run faithfully:
+
+- it uses a name, or `self.method`, that no longer exists
+- it reads a module-level value or class body that also changed: old code with a
+  new constant is a combination that never ran in production
+- it calls a changed function that is itself unsupported
+- its parameters changed so that callers at head may pass arguments it rejects
+- it is a generator, changed between sync and async, or has changed decorators
+
+Unsupported functions ship like any normal deploy, and the plan says so. The
+person merging sees that before the deploy. A problem that only appears at run
+time is different, because nobody is looking: the old version keeps serving.
+
+### 3.3 Mutable inputs
+
+Arguments are deep-copied before the served version runs, and arguments and
+result are copied together afterwards, so aliasing between them is preserved.
+Both versions' final arguments are compared along with the result. If a copy
+fails or is too large, the call is inconclusive.
+
+### 3.4 Noise
+
+On a mismatch, the version that served the call is replayed against its own tape.
+If it doesn't reproduce its own result, the call is inconclusive. Matches aren't
+rechecked, since a noisy function rarely matches by luck.
+
+### 3.5 Intended changes
+
+A mismatch is reduced to a signature: where the values differ (list positions
+become `[*]`), the types, and how they relate, for example "smaller, within 1%",
+"lost its time zone" or "one item longer". Calls with the same signature form a
+cluster. Approving a cluster means "this difference is intended".
+
+Direction and size are part of the signature on purpose. Without them, approving
+a price increase would also approve a rounding bug on the same field.
+
+### 3.6 Enough evidence
+
+**The rule.** Promotion needs an upper limit on the mismatch rate below 0.1%, at
+95% confidence, that is valid *whenever* you look.
+
+A normal confidence interval is valid at one sample size chosen in advance. If you
+check after every call and stop when it looks good, the error rate grows well
+beyond 5%. So we use a test built for constant checking.
+
+For a candidate rate `p`, define after `n` calls with `k` mismatches
+
+```
+E(p) = Σ over alternatives q of  weight(q) · [q^k (1−q)^(n−k)] / [p^k (1−p)^(n−k)]
+```
+
+If the true rate is `p`, `E(p)` is a non-negative martingale starting at 1. By
+Ville's inequality, the chance that it *ever* reaches 20 is at most 1/20. So
+rejecting every `p` with `E(p) ≥ 20` gives a limit that is wrong with probability
+at most 5% over the whole run, however often it is checked. The weights are 0.9 on
+`q = 0` and 0.1 on a Beta(1, 1000) distribution. The first makes clean runs
+efficient; the second keeps the limit meaningful when there are mismatches.
+
+- With no mismatches, a 0.1% limit takes about 3,000 compared calls.
+- Any unexplained cluster blocks promotion, whatever the rate.
+- Approving a cluster changes what is being counted *after seeing the data*, which
+  would break the guarantee. So approval restarts the count.
+- Inconclusive calls are not counted as compared. If they exceed 10% of sampled
+  calls, promotion is blocked, because a bug may be hiding in them.
+
+**What this doesn't say.** The limit is about traffic like the traffic seen. It
+says nothing about inputs that never occurred. That is what the second rule is for.
+
+**Every changed line must have run.** Lines are recorded with `sys.monitoring` on
+a private copy of the code, so normal calls pay nothing. A line counts only if the
+run that executed it matched. Lines *removed* from the old version count too:
+deleting `if amount < 0: raise` leaves no new line to cover, so the plan requires
+the old line to have run in a compared call. Anything left is listed as unproven
+and blocks promotion.
+
+### 3.7 Safe failure
+
+- A failed canary call is never retried with the old version. The error is raised.
+  If the call had already made an external change, the group rolls back at once.
+  Otherwise the old version is replayed on the same input first: if it fails the
+  same way, the error was normal.
+- All of `probation`'s own work is wrapped. If it fails before the call, the old
+  version serves. If it fails after, the result is returned and the sample dropped.
+
+### 3.8 Many processes
+
+State is in SQLite (WAL mode) behind a `StateStore` protocol.
+
+- A rollback is a separate column, not a stage. Every advance is a conditional
+  update that requires it to be empty and rechecks the evidence in the same
+  transaction, so no ordering of workers can promote a rolled-back group. A
+  trigger rejects any attempt to clear it.
+- Workers poll `PRAGMA data_version`, which is cheap, and reload on change.
+- If the store can't be reached, workers keep the last known state and never
+  advance. A rollback found locally applies at once and is written later.
+- A worker that starts without a store serves the old version.
+- Evidence is keyed by a hash of the group's old and new code.
+
+**Repeated deploys.** If a second deploy happens before the first is promoted, its
+base already contains unproven code. `probation build --carry` keeps the older
+version for functions that haven't been promoted.
+
+### 3.9 Overhead
+
+- Unsampled calls do one context lookup, one stage check and one random draw.
+- Sampled calls pay for the copies and recording. The comparison runs elsewhere.
+- The queue is bounded. When full, work is dropped and counted.
+- Shadow work has a budget (10% of one core by default). Over it, sampling pauses.
+
+**Shadow code that hangs.** Python can't kill a thread. The shadow copy of the code
+has a `sys.monitoring` callback on jumps, which raises once the deadline passes, so
+endless loops in changed code stop. A hang elsewhere, such as in a C call, can't be
+stopped: the thread is abandoned, the group is no longer shadowed, and a new thread
+takes over. After two abandoned threads, shadowing stops for the process.
+
+### 3.10 Privacy
+
+By default the store holds types, sizes, relations and keyed hashes, never values.
+A dictionary key or URL segment is shown only if it is a literal in the source
+code; otherwise it may be data, and is shown as `*`. `capture="full"` stores
+values, and is opt-in.
+
+## 4. State machine
+
+| From | To | When |
+|---|---|---|
+| SHADOW | CANARY 1% | evidence limit met, no unexplained cluster, no unproven line, inconclusive ≤ 10% |
+| CANARY n | CANARY n+1 | enough clean canary calls at this step, and a minimum time |
+| last CANARY | PROMOTED | same |
+| any | ROLLED BACK | unexplained mismatch in canary, canary-only failure, slow canary, or `probation rollback` |
+
+In the canary stage the comparison is reversed: the new version serves, and the
+old one is replayed on the same input. A mismatch during SHADOW does not roll
+back, because no user is affected; it blocks and waits for a person.
+
+**Sticky routing.** `hash(group, key) < share`, so a user who gets the new version
+keeps it as the share grows. The key comes from middleware or `probation.sticky()`.
+Without a key, calls are assigned at random, which is not sticky.
+
+**Slow canaries.** Each canary call is checked against the old version's 95th
+percentile. If the new version matched, about 5% would be slower. The same kind of
+continuously valid test rolls back when the share is credibly above 20%.
+
+## 5. Failure modes
+
+| Failure | Result |
+|---|---|
+| Effect with no adapter | refused; inconclusive; shadowing stops for the group; old serves |
+| Old version makes an unrecorded effect | call is inconclusive; shadowing stops for the group |
+| Background work writes after the function returns | same |
+| Argument can't be copied | inconclusive |
+| Shadow hangs | loop interrupted, or thread abandoned |
+| Queue full | sample dropped and counted |
+| Store unreachable | last known state; no promotion |
+| Store file deleted | groups start again at SHADOW |
+| Worker killed | unflushed evidence lost, which only delays promotion |
+| Bundle doesn't match the running code | function reported as unsupported and left alone |
+| Bug in `probation` | old version serves |
+
+## 6. Rejected options
+
+- **Run shadows in a separate process.** Stronger isolation, but live objects,
+  closures and module state can't be sent there. A seccomp filter on the thread
+  gives most of the benefit.
+- **Fork for each sample.** Unsafe in a multi-threaded server, and missing on Windows.
+- **Roll back a real transaction.** Takes real locks, uses up sequences, and does
+  nothing for HTTP calls.
+- **Audit hooks only.** See 3.1.
+- **Retry a failed canary call with the old version.** Safe only when nothing was
+  changed externally, which can't be proven in general.
+- **Bayesian or fixed-size tests.** The first needs a prior people will argue about;
+  the second isn't valid with constant checking.
+- **Judge AI authorship from code style.** Unreliable. Commit markers only.
+- **Compare every call.** Costs too much, and evidence stops being the limit quickly.
+
+## 7. Version 1 scope
+
+In: sync and async functions and methods, FastAPI, `httpx`, `psycopg` 3, SQLite
+state on one host, a CLI, and a GitHub Action that comments on pull requests.
+
+Out: generators, brand-new functions, functions that change global state,
+multi-host state, other languages, a dashboard. These are reported, not skipped.
