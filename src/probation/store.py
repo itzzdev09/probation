@@ -16,7 +16,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS clusters (
 CREATE TABLE IF NOT EXISTS inconclusive (
     group_id TEXT NOT NULL, reason TEXT NOT NULL, count INTEGER NOT NULL,
     PRIMARY KEY (group_id, reason)
+);
+CREATE TABLE IF NOT EXISTS releases (
+    id TEXT PRIMARY KEY, started_at REAL NOT NULL, groups TEXT NOT NULL, policy TEXT NOT NULL,
+    unsupported TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS links (
     a TEXT NOT NULL, b TEXT NOT NULL, PRIMARY KEY (a, b)
@@ -114,9 +118,21 @@ class ClusterRow:
     approved: bool
 
 
+@dataclass(frozen=True, slots=True)
+class Release:
+    """What the workers of one release run with, so that the CLI can report it."""
+
+    id: str
+    groups: tuple[str, ...]
+    policy: Policy
+    unsupported: dict[str, str]
+
+
 class StateStore(Protocol):
     """Everything the runtime and the CLI need. Methods raise `StoreUnavailable`."""
 
+    def announce(self, release: Release) -> None: ...
+    def latest(self) -> Release | None: ...
     def register(
         self, group: str, members: Iterable[str], lines: Iterable[tuple[str, int, int]]
     ) -> None: ...
@@ -211,6 +227,33 @@ class SQLiteStore:
         self._db = None
 
     # -- runtime -------------------------------------------------------------------
+
+    def announce(self, release: Release) -> None:
+        with self._write() as db:
+            db.execute(
+                "INSERT INTO releases VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET"
+                " started_at = excluded.started_at, groups = excluded.groups,"
+                " policy = excluded.policy, unsupported = excluded.unsupported",
+                (
+                    release.id, self.clock(), json.dumps(release.groups),
+                    json.dumps(asdict(release.policy)), json.dumps(release.unsupported),
+                ),
+            )  # fmt: skip
+
+    def latest(self) -> Release | None:
+        """The release whose workers started last."""
+        with self._errors() as db:
+            row = db.execute(
+                "SELECT * FROM releases ORDER BY started_at DESC, rowid DESC LIMIT 1"
+            ).fetchone()
+        if row is None:
+            return None
+        policy = json.loads(row["policy"])
+        policy["canary_steps"] = tuple(policy["canary_steps"])
+        return Release(
+            row["id"], tuple(json.loads(row["groups"])), Policy(**policy),
+            json.loads(row["unsupported"]),
+        )  # fmt: skip
 
     def register(
         self, group: str, members: Iterable[str], lines: Iterable[tuple[str, int, int]]

@@ -1,6 +1,6 @@
 """A trial period for AI-written code changes."""
 
-from .api import current, start, stop, trial
+from .api import current, install, start, stop, trial
 from .context import sticky
 from .errors import ProbationError, Unsupported
 from .policy import Policy
@@ -15,6 +15,7 @@ __all__ = [
     "StateStore",
     "Unsupported",
     "current",
+    "install",
     "start",
     "sticky",
     "stop",

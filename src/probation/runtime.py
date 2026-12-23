@@ -14,6 +14,7 @@ import threading
 import time
 import traceback
 import types
+from asyncio import _get_running_loop
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from time import monotonic, perf_counter
@@ -30,7 +31,7 @@ from .machine import CANARY, PROMOTED, SHADOW, GroupRow, combine, judge, share
 from .policy import Policy
 from .shadow import Worker
 from .snapshot import snapshot
-from .store import ClusterHit, Evidence, StateStore, connected
+from .store import ClusterHit, Evidence, Release, StateStore, connected
 
 log = logging.getLogger("probation")
 
@@ -123,7 +124,8 @@ class Runtime:
         self.describer = Describer(os.urandom(32), self.words, full=policy.capture == "full")
         self.has_key = False
         self.groups: dict[str, Group] = {}
-        self.unsupported: dict[str, str] = {}
+        self.unsupported: dict[str, str] = {}  # changed functions that run unprotected
+        self.release = ""  # the commit, if installed from a bundle
         self.jobs: queue.Queue[Any] = queue.Queue(maxsize=policy.queue_size)
         self.worker: Worker | None = None
         self.abandoned = 0
@@ -301,7 +303,8 @@ class Runtime:
                     return version, None
             if not self._has_capacity(group):
                 return version, None
-            tape = Tape(real_time_ns(), on_late=functools.partial(self._late, group))
+            late = functools.partial(self._late, group)
+            tape = Tape(real_time_ns(), on_late=late, loop=_get_running_loop())
             frame = Frame(version, group.id, Mode.RECORD, tape=tape, traced=True)
             if group.mode == SERVE_BOTH and version is _OLD:
                 # Recorded only to time the old version under the same conditions.
@@ -717,6 +720,10 @@ class Runtime:
             self.stats["store errors"] += 1
 
     def _register(self) -> None:
+        label = self.release or hashlib.sha256("".join(sorted(self.groups)).encode()).hexdigest()
+        self.store.announce(
+            Release(label[:12], tuple(self.groups), self.policy, dict(self.unsupported))
+        )
         for group in self.groups.values():
             self.store.register(group.id, [m.id for m in group.members], sorted(group.lines))
             if group.held:

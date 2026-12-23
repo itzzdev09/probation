@@ -60,6 +60,7 @@ class Tape:
     writes: int = 0
     closed: bool = False
     on_late: Callable[[str], None] | None = None
+    loop: Any = None  # the event loop the call runs on
     notes: dict[Any, Any] = field(default_factory=dict)  # adapter-private data
     lock: threading.Lock = field(default_factory=threading.Lock)
 

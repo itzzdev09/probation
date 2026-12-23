@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ast
+import importlib
 import inspect
+import logging
 import os
 import sys
 import textwrap
@@ -13,13 +15,17 @@ from pathlib import Path
 from typing import Any
 
 from . import effects, versions
+from .bundle import DEFAULT_BUNDLE, Bundle
 from .describe import words_in
 from .errors import ProbationError, Unsupported
-from .loader import assemble, group_id, unwrap
+from .loader import assemble, group_id, load_member, unwrap
 from .policy import Policy
+from .rules import Rules
 from .runtime import Group, Member, Runtime
 from .source import Function
 from .store import SQLiteStore, StateStore
+
+log = logging.getLogger("probation")
 
 DEFAULT_STORE = ".probation/state.db"
 
@@ -111,6 +117,53 @@ def start(
         _undo.remove(undo)
         _adopt(run, _trial_member(function_id, old, function), function)
     _pending.clear()
+    run.begin()
+    return run
+
+
+def install(
+    bundle: str | os.PathLike[str] = DEFAULT_BUNDLE,
+    *,
+    store: str | os.PathLike[str] | StateStore | None = None,
+    policy: Policy | None = None,
+    packages: Iterable[str] = (),
+) -> Runtime:
+    """Put every function in a bundle on probation. Call it once, after the application's
+    own imports. A function that turns out to be unsupported here is left alone and
+    listed in `Runtime.unsupported`."""
+    release = Bundle.read(bundle)
+    problems: dict[str, str] = {}
+    modules: dict[str, types.ModuleType] = {}
+    for name in release.modules():
+        # A module imported later would run its new code unprotected, so import it now.
+        try:
+            modules[name] = importlib.import_module(name)
+        except Exception as exc:
+            problems[name] = f"module can't be imported: {type(exc).__name__}: {exc}"
+    own = {name.partition(".")[0] for name in (*packages, *modules)}
+    run = _create(store, policy, own)
+    rules = Rules(release.allow)
+    for gid, ids in release.groups.items():
+        group = Group(gid)
+        live: list[tuple[types.FunctionType, Member]] = []
+        try:
+            for fid in ids:
+                name = fid.partition(":")[0]
+                if name in problems:
+                    raise Unsupported(problems[name])
+                live.append(load_member(release, fid, group, modules[name], rules, own))
+        except Unsupported as exc:
+            # A group is only consistent as a whole, so one bad member excludes them all.
+            for other in ids:
+                run.unsupported[other] = str(exc) if other == fid else f"grouped with {fid}: {exc}"
+            continue
+        run.add(group)
+        for function, member in live:
+            _undo.append(versions.redirect(function, run.dispatcher(member)))
+    for fid, reason in run.unsupported.items():
+        log.warning("probation: %s runs its new version unprotected: %s", fid, reason)
+    run.unsupported |= {fid: "; ".join(why) for fid, why in release.unsupported.items()}
+    run.release = release.head
     run.begin()
     return run
 

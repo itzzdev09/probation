@@ -16,6 +16,8 @@ import asyncio
 import builtins
 import concurrent.futures
 import concurrent.futures.thread
+import contextlib
+import contextvars
 import functools
 import logging
 import os
@@ -153,13 +155,16 @@ def _patch_io(patcher: Patcher) -> None:
 
     def call_soon_threadsafe(self: Any, callback: Any, *args: Any, context: Any = None) -> Any:
         frame = effect_frame()
-        if (
-            frame is not None
-            and frame.mode is Mode.REPLAY
-            and not getattr(self, "probation_shadow", False)
-        ):
-            refuse(frame, "call into another event loop")
-        return real(self, callback, *args, context=context)
+        if frame is None:
+            return real(self, callback, *args, context=context)
+        own = asyncio._get_running_loop() is self or getattr(self, "probation_shadow", False)
+        if not own and not (frame.tape is not None and frame.tape.loop is self):
+            check("call into another event loop")
+        # The loop wakes itself through a socket. The callback must still be recorded, so
+        # its context is copied before the bypass starts.
+        context = contextvars.copy_context() if context is None else context
+        with bypass():
+            return real(self, callback, *args, context=context)
 
     patcher.set(base_events.BaseEventLoop, "call_soon_threadsafe", call_soon_threadsafe)
 
@@ -218,6 +223,7 @@ def _patch_threads(patcher: Patcher) -> None:
                 return real_start(self)
         self.run = _carry(frame, self.run)  # type: ignore[method-assign]
         if frame.mode is Mode.REPLAY:
+            self.run = _silent(self.run)  # type: ignore[method-assign]
             self.daemon = True
         with bypass():
             return real_start(self)
@@ -247,6 +253,16 @@ def _carry(frame: Frame, fn: Callable[..., Any]) -> Callable[..., Any]:
                     tape.pending -= 1
 
     return run
+
+
+def _silent(run: Callable[[], None]) -> Callable[[], None]:
+    """A shadow thread that fails must not print a traceback into the live log."""
+
+    def quietly() -> None:
+        with contextlib.suppress(BaseException):  # an aborted run has left its reason on the tape
+            run()
+
+    return quietly
 
 
 def _run_inline(fn: Any, args: Any, kwargs: Any) -> concurrent.futures.Future[Any]:

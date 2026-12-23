@@ -7,23 +7,32 @@ import builtins
 import dis
 import hashlib
 import inspect
+import io
+import sys
 import types
 from collections.abc import Iterable, Iterator
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from . import versions
 from .context import Version
 from .errors import Unsupported
+from .rules import Rules
 from .runtime import Group, Member, parameter_names
 from .source import (
     Function,
     Module,
     changed_defaults,
     changed_lines,
+    default_texts,
     find_code,
     normal_form,
+    parse_module,
     provable,
 )
+
+if TYPE_CHECKING:
+    from .bundle import Bundle
 
 
 def unwrap(value: Any) -> types.FunctionType:
@@ -158,21 +167,92 @@ def group_id(members: Iterable[tuple[str, Function, Function]]) -> str:
     return hashlib.sha256("\n\n".join(parts).encode()).hexdigest()[:16]
 
 
+def load_member(
+    release: Bundle, fid: str, group: Group, module: types.ModuleType, rules: Rules,
+    packages: set[str],
+) -> tuple[types.FunctionType, Member]:  # fmt: skip
+    """Check that the running code is what the bundle was built for, then load the old."""
+    name, _, qualname = fid.partition(":")
+    entry = release.functions[fid]
+    path = inspect.getsourcefile(module)
+    if path is None:
+        raise Unsupported("the module has no source file")
+    current = parse_module(name, path, Path(path).read_text(encoding="utf-8"))
+    function = current.functions.get(qualname)
+    if function is None or fingerprint(function) != entry.new:
+        raise Unsupported("the running code is not the code the bundle was built for")
+    old_module = parse_module(name, path, release.sources[entry.source])
+    live, owner = find_live(module, qualname)
+    member = make_member(fid, group, old_module, current, qualname, live, owner)
+    for one in (member.old.plain, live):
+        problem = live_effects(one, rules, packages)
+        if problem:
+            raise Unsupported(problem)
+    return live, member
+
+
+def fingerprint(function: Function) -> str:
+    return hashlib.sha256(normal_form(function.node).encode()).hexdigest()[:16]
+
+
+# C modules behind safe standard library ones.
+_SAFE_C = frozenset(
+    {"_thread", "_contextvars", "_asyncio", "_queue", "_random", "_struct", "_hashlib", "_weakref",
+     "_functools", "_operator", "_collections", "_decimal", "_json", "_sre", "_abc", "_pydecimal"}
+)  # fmt: skip
+
+
+def live_effects(function: types.FunctionType, rules: Rules, packages: set[str]) -> str | None:
+    """Look at the real objects behind the names a function uses.
+
+    The plan works from source, where `db = connect()` may hide anything. Here we can see
+    that a global holds an open file or a raw connection.
+    """
+    seen: set[int] = set()
+    todo: list[tuple[Any, str, int]] = [(function, function.__qualname__, 0)]
+    while todo and len(seen) < 5000:
+        value, name, depth = todo.pop()
+        if id(value) in seen:
+            continue
+        seen.add(id(value))
+        if isinstance(value, types.FunctionType):
+            if value is not function and value.__module__.partition(".")[0] not in packages:
+                problem = rules.refuses(value.__module__)
+                if problem:
+                    return f"reaches {name}, which {problem}"
+                continue
+            names = {n for code in _codes(value.__code__) for n in code.co_names}
+            space = value.__globals__
+            todo += [(space[n], n, 0) for n in sorted(names) if n in space]
+        elif isinstance(value, types.ModuleType | type):
+            continue  # what is used from these is visible in the source
+        elif isinstance(value, io.IOBase):
+            if value is not sys.stdout and value is not sys.stderr and value.writable():
+                return f"reaches {name}, which is an open file"
+        elif isinstance(value, dict | list | tuple | set) and depth < 4:
+            items = value.values() if isinstance(value, dict) else value
+            todo += [(v, name, depth + 1) for v in list(items)[:50]]
+        else:
+            home = type(value).__module__
+            if home.partition(".")[0] in packages:
+                if depth < 4 and hasattr(value, "__dict__"):
+                    todo += [(v, f"{name}.{k}", depth + 1) for k, v in vars(value).items()]
+            elif home not in _SAFE_C:
+                problem = rules.refuses(home)
+                if problem:
+                    return f"reaches {name}, which {problem}"
+    return None
+
+
 def make_member(
     member_id: str, group: Group, old_module: Module, new_module: Module, qualname: str,
     live: types.FunctionType, owner: type | None,
 ) -> Member:  # fmt: skip
     """Load the old version of `live` and work out which lines need proof."""
     old, new = old_module.functions[qualname], new_module.functions[qualname]
-    _default_texts[live.__code__] = _texts(new)
+    _default_texts[live.__code__] = default_texts(new.node)
     old_function = load_old(old_module.source, old, live, owner, f"{new_module.path} (before)")
     return assemble(member_id, group, old, new, old_function, live)
-
-
-def _texts(function: Function) -> dict[str, str]:
-    from .source import _defaults as texts
-
-    return texts(function.node)
 
 
 def assemble(
