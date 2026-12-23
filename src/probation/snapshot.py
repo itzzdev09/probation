@@ -1,0 +1,239 @@
+"""Copies of arguments and results.
+
+A snapshot is a deep copy with three differences from `copy.deepcopy`: it gives up
+above a size limit, it replaces locks with fresh ones, and adapters can say how to
+copy a live handle such as a database connection. Anything it can't copy raises
+`SnapshotError`, and the call is then inconclusive.
+"""
+
+from __future__ import annotations
+
+import copy
+import datetime as _dt
+import enum
+import logging
+import re
+import threading
+import types
+import uuid
+import zoneinfo
+from collections import OrderedDict, defaultdict, deque
+from collections.abc import Callable
+from decimal import Decimal
+from fractions import Fraction
+from pathlib import PurePath
+from typing import Any
+
+from .errors import SnapshotError
+
+DEFAULT_LIMIT = 50_000
+
+_ATOMIC: frozenset[type] = frozenset(
+    {
+        int, str, bytes, bool, float, complex, type(None), type(Ellipsis), type(NotImplemented),
+        range, Decimal, Fraction, uuid.UUID, re.Pattern,
+        _dt.date, _dt.datetime, _dt.time, _dt.timedelta, _dt.timezone, zoneinfo.ZoneInfo,
+        types.FunctionType, types.BuiltinFunctionType, types.ModuleType, types.CodeType,
+    }
+)  # fmt: skip
+_SHARED = (type, enum.Enum, PurePath, logging.Logger)
+_LOCKS: dict[type, Callable[[], Any]] = {
+    type(threading.Lock()): threading.Lock,
+    type(threading.RLock()): threading.RLock,
+}
+
+_copiers: dict[type, Callable[[Any], Any]] = {}
+
+
+def register_snapshot(kind: type, copier: Callable[[Any], Any]) -> None:
+    """Teach snapshots how to copy `kind` and its subclasses."""
+    _copiers[kind] = copier
+
+
+def snapshot[T](value: T, limit: int = DEFAULT_LIMIT) -> T:
+    """Copy `value`, or raise `SnapshotError`. Aliases inside it stay aliases."""
+    try:
+        result: T = _Copier(limit).copy(value)
+        return result
+    except SnapshotError:
+        raise
+    except Exception as exc:  # copying runs arbitrary user code
+        raise SnapshotError(f"can't copy {type(value).__name__}: {type(exc).__name__}") from exc
+
+
+class _Copier:
+    def __init__(self, limit: int) -> None:
+        self.left = limit
+        self.memo: dict[int, Any] = {}
+
+    def copy(self, x: Any) -> Any:
+        cls = type(x)
+        if cls in _ATOMIC:
+            return x
+        done = self.memo.get(id(x))
+        if done is not None:
+            return done
+        self.left -= 1
+        if self.left < 0:
+            raise SnapshotError("value is too large to copy")
+        handler = _BUILTIN.get(cls)
+        if handler is not None:
+            return handler(self, x)
+        if isinstance(x, _SHARED):
+            return x
+        if cls in _LOCKS:
+            return self.keep(x, _LOCKS[cls]())
+        for base in cls.__mro__:
+            if base in _copiers:
+                return self.keep(x, _copiers[base](x))
+        if _is_plain(cls):
+            return self.plain(x)
+        # memo is keyed by id, exactly as deepcopy expects, so aliases carry over.
+        return copy.deepcopy(x, self.memo)
+
+    def keep(self, x: Any, y: Any) -> Any:
+        self.memo[id(x)] = y
+        # Hold a reference to the original: ids are only unique among live objects.
+        self.memo.setdefault(id(self.memo), []).append(x)
+        return y
+
+    def plain(self, x: Any) -> Any:
+        state = getattr(x, "__dict__", None)
+        names = slot_names(type(x))
+        if not state and not names:
+            return x  # nothing to copy; likely a sentinel compared with `is`
+        y = self.keep(x, object.__new__(type(x)))
+        if state:
+            target = y.__dict__
+            for name, value in list(state.items()):
+                self.left -= 1
+                target[name] = self.copy(value)
+        for name in names:
+            if hasattr(x, name):
+                object.__setattr__(y, name, self.copy(getattr(x, name)))
+        return y
+
+    def items(self, x: Any) -> int:
+        self.left -= len(x)
+        if self.left < 0:
+            raise SnapshotError("value is too large to copy")
+        return len(x)
+
+    def dict_(self, x: dict[Any, Any]) -> Any:
+        self.items(x)
+        y: dict[Any, Any] = self.keep(x, {})
+        for key, value in x.items():
+            y[self.copy(key)] = self.copy(value)
+        return y
+
+    def ordered(self, x: Any) -> Any:
+        self.items(x)
+        y = self.keep(x, OrderedDict())
+        for key, value in x.items():
+            y[self.copy(key)] = self.copy(value)
+        return y
+
+    def default(self, x: Any) -> Any:
+        self.items(x)
+        y = self.keep(x, defaultdict(x.default_factory))
+        for key, value in x.items():
+            y[self.copy(key)] = self.copy(value)
+        return y
+
+    def list_(self, x: list[Any]) -> Any:
+        self.items(x)
+        y: list[Any] = self.keep(x, [])
+        y.extend([self.copy(item) for item in x])
+        return y
+
+    def deque_(self, x: deque[Any]) -> Any:
+        self.items(x)
+        y: deque[Any] = self.keep(x, deque(maxlen=x.maxlen))
+        y.extend([self.copy(item) for item in x])
+        return y
+
+    def tuple_(self, x: tuple[Any, ...]) -> Any:
+        self.items(x)
+        items = [self.copy(item) for item in x]
+        if all(a is b for a, b in zip(x, items, strict=True)):
+            return x
+        # A tuple that contains itself through a list was already copied by now.
+        return self.memo.get(id(x)) or self.keep(x, tuple(items))
+
+    def set_(self, x: Any) -> Any:
+        self.items(x)
+        return self.keep(x, type(x)([self.copy(item) for item in x]))
+
+    def bytes_(self, x: bytearray) -> Any:
+        return self.keep(x, bytearray(x))
+
+    def method(self, x: types.MethodType) -> Any:
+        return types.MethodType(x.__func__, self.copy(x.__self__))
+
+
+_BUILTIN: dict[type, Callable[[_Copier, Any], Any]] = {
+    dict: _Copier.dict_,
+    OrderedDict: _Copier.ordered,
+    defaultdict: _Copier.default,
+    list: _Copier.list_,
+    tuple: _Copier.tuple_,
+    deque: _Copier.deque_,
+    set: _Copier.set_,
+    frozenset: _Copier.set_,
+    bytearray: _Copier.bytes_,
+    types.MethodType: _Copier.method,
+}
+
+_HOOKS = ("__deepcopy__", "__reduce__", "__reduce_ex__", "__getstate__", "__getnewargs_ex__",
+          "__getnewargs__", "__copy__")  # fmt: skip
+_plain_cache: dict[type, bool] = {}
+
+
+def _is_plain(cls: type) -> bool:
+    """An ordinary Python class whose state is just its attributes."""
+    known = _plain_cache.get(cls)
+    if known is None:
+        known = (
+            getattr(cls, "__new__", None) is getattr(object, "__new__", None)
+            and not has_hidden_state(cls)
+            and all(getattr(cls, hook, None) is getattr(object, hook, None) for hook in _HOOKS)
+        )
+        _plain_cache[cls] = known
+    return known
+
+
+def slot_names(cls: type) -> list[str]:
+    names: list[str] = []
+    for base in cls.__mro__:
+        slots = base.__dict__.get("__slots__", ())
+        for name in (slots,) if isinstance(slots, str) else tuple(slots):
+            if name in ("__dict__", "__weakref__"):
+                continue
+            if name.startswith("__") and not name.endswith("__"):
+                name = f"_{base.__name__.lstrip('_')}{name}"
+            names.append(name)
+    return names
+
+
+_hidden_cache: dict[type, bool] = {}
+
+
+def has_hidden_state(cls: type) -> bool:
+    """True if instances hold data in C that attributes don't show.
+
+    A class written in Python adds eight bytes per slot to its base. Anything beyond
+    that is a C struct we can't see into.
+    """
+    known = _hidden_cache.get(cls)
+    if known is None:
+        known = False
+        for base in cls.__mro__:
+            if base is object or base.__base__ is None:
+                continue
+            slots = base.__dict__.get("__slots__", ())
+            count = 1 if isinstance(slots, str) else len(tuple(slots))
+            extra = base.__basicsize__ - base.__base__.__basicsize__
+            if extra > 8 * count or base.__itemsize__ != base.__base__.__itemsize__:
+                known = True
+        _hidden_cache[cls] = known
+    return known
