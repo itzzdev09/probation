@@ -6,6 +6,9 @@ from typing import Any
 
 import pytest
 
+from probation.loader import fingerprint
+from probation.source import parse_module
+
 from .conftest import Project
 
 
@@ -129,6 +132,30 @@ def test_effects_are_found_through_helpers_and_modules(project: Project) -> None
         shop__cart="from .mail import send\ndef buy(n):\n    send('x')\n    return n + 0\n"
     )
     assert reasons(project.plan(), "buy").startswith("calls shop.mail:send, which uses smtplib")
+
+
+def test_fingerprints_do_not_depend_on_the_python_version() -> None:
+    """A bundle may be built in CI with one version and run with another."""
+    source = """
+@route("/x", tags=[])
+async def f[T](a: int, /, *b, c: str | None = None, **d) -> dict[str, T]:
+    'Words.'
+    global count
+    async with lock as held, other():
+        try:
+            x = {**a, "k": [i async for i in b if i not in (1, -2.5, 3j, True, None, ..., b"z")]}
+        except* (KeyError, OSError) as e:
+            raise ValueError(f"{e!r:>{c}} {a=} {{}} {a.b[1:, ::2]:%Y}") from None
+        else:
+            await g(*b, k=lambda q=1, *, r: (yield q))
+    match d:
+        case {"a": [1, *rest], **more} if (n := len(rest)) > 1: return n
+        case None | Point(x=0) | "s": del rest[0], more.x
+    while a < 1 <= 2 and not c or b: a += 1 if c else ~a @ 2; continue
+    return
+"""
+    (function,) = parse_module("m", "m.py", source).functions.values()
+    assert fingerprint(function) == "7bdec97ce847d7ea"
 
 
 MAILER = """

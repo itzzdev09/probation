@@ -35,7 +35,24 @@ def strip_docstrings[N: ast.AST](node: N) -> N:
 def normal_form(node: ast.AST) -> str:
     """Text that is equal for two pieces of code that differ only in comments,
     docstrings or formatting."""
-    return ast.dump(strip_docstrings(node), include_attributes=False)
+    return _dump(strip_docstrings(node))
+
+
+def _dump(value: object) -> str:
+    """Like `ast.dump`, but with the same result in every Python version.
+
+    A bundle may be built with one version and run with another. New versions add fields,
+    and those are empty for code that doesn't use them, so empty fields are left out.
+    """
+    if isinstance(value, ast.AST):
+        if isinstance(value, ast.Constant | ast.MatchSingleton):  # these can hold a None
+            return f"{type(value).__name__}({value.value!r})"
+        fields = [(name, getattr(value, name, None)) for name in value._fields]
+        fields = [(name, x) for name, x in fields if x is not None and x != []]
+        return f"{type(value).__name__}({', '.join(f'{name}={_dump(x)}' for name, x in fields)})"
+    if isinstance(value, list):
+        return f"[{', '.join(map(_dump, value))}]"
+    return repr(value)
 
 
 @dataclass(slots=True)
