@@ -17,6 +17,8 @@ jobs:
           - part: latency
           - part: rare # the one change that needs more requests than the others get
             command: changes kinder_message --seeds 1 --requests 400000 --save rare
+          - part: coverage
+            python: "3.14" # the projects it reads use the newest syntax
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
@@ -36,7 +38,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python || '3.12' }}
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install -e .[dev]
