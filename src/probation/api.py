@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import functools
 import importlib
 import inspect
 import logging
@@ -18,7 +19,7 @@ from . import effects, versions
 from .bundle import DEFAULT_BUNDLE, Bundle
 from .describe import words_in
 from .errors import ProbationError, Unsupported
-from .live import Look, context_variables
+from .live import context_variables, live_effects
 from .loader import assemble, group_id, load_member, unwrap
 from .policy import Policy
 from .rules import Rules
@@ -103,7 +104,8 @@ def _adopt(run: Runtime, make: Callable[[], Member], function: types.FunctionTyp
     member = make()
     run.add(member.group)
     packages = effects.ambient.app_packages
-    member.look = Look((member.old.plain, member.new.plain), Rules(), packages)
+    both = (member.old.plain, member.new.plain)
+    member.look = functools.partial(live_effects, both, Rules(), packages)
     member.group.held = member.look()
     _undo.append(versions.redirect(function, run.dispatcher(member)))
 

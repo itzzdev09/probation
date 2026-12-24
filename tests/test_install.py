@@ -247,7 +247,6 @@ def test_the_plan_says_which_objects_to_watch(project: Project, tmp_path: Path) 
         run.drain()
         assert run.stats["matched"] == 1
         state.jobs = queue.SimpleQueue()
-        run.groups[next(iter(run.groups))].members[0].look.due = 0.0
         assert app.f(2) == 2
         run.drain()
         assert state.jobs.qsize() == 1  # from the live call only

@@ -45,10 +45,17 @@ def test_calls_on_uvloop_are_compared(start: Any, server: Any) -> None:
     assert len(server.seen) == 10  # the shadow runs sent nothing
 
 
+@pytest.mark.parametrize(
+    ("hidden", "reason"),
+    [(False, "reaches LOOP, which uses uvloop"), (True, "call into another event loop")],
+)
 def test_a_shadow_run_leaves_the_live_loop_alone(
-    start: Any, monkeypatch: pytest.MonkeyPatch
+    start: Any, monkeypatch: pytest.MonkeyPatch, hidden: bool, reason: str
 ) -> None:
-    """The application stores its loop at startup, when the trial is already running."""
+    """The application stores its loop at startup, when the trial is already running.
+
+    libuv aborts the process if the thread filter refuses to let it wake a loop up.
+    """
     done: list[int] = []
 
     def old(n: int) -> int:
@@ -56,18 +63,23 @@ def test_a_shadow_run_leaves_the_live_loop_alone(
 
     @probation.trial(old=old)
     def new(n: int) -> int:
-        if LOOP is not None:
-            LOOP.call_soon_threadsafe(done.append, n)
+        loop = LOOP
+        while isinstance(loop, list):
+            (loop,) = loop
+        if loop is not None:
+            loop.call_soon_threadsafe(done.append, n)
         return n
 
     run = start(packages=["tests"])
 
     async def main() -> None:
-        monkeypatch.setitem(globals(), "LOOP", asyncio.get_running_loop())
+        loop = asyncio.get_running_loop()
+        # Six lists deep is more than the check of live objects looks at.
+        monkeypatch.setitem(globals(), "LOOP", [[[[[[loop]]]]]] if hidden else loop)
         new(1)
         await asyncio.to_thread(run.drain)
         await asyncio.sleep(0.05)
 
     run_on_uvloop(main)
     assert done == []
-    assert "reaches LOOP, which uses uvloop" in group(run, "new").held
+    assert reason in group(run, "new").held

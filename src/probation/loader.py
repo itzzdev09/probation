@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import builtins
 import dis
+import functools
 import hashlib
 import inspect
 import types
@@ -15,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from . import versions
 from .context import Version
 from .errors import Unsupported
-from .live import Look
+from .live import live_effects
 from .rules import Rules
 from .runtime import Group, Member, parameter_names
 from .source import (
@@ -177,7 +178,7 @@ def load_member(
     live, owner = find_live(module, qualname)
     member = make_member(fid, group, old_module, current, qualname, live, owner)
     versions = (member.old.plain, member.new.plain)
-    member.look = Look(versions, rules, packages, owner, entry.uses)
+    member.look = functools.partial(live_effects, versions, rules, packages, owner, entry.uses)
     problem = member.look()
     if problem is not None:
         raise Unsupported(problem)

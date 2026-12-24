@@ -19,6 +19,7 @@ import concurrent.futures.thread
 import contextlib
 import contextvars
 import functools
+import importlib
 import logging
 import os
 import queue
@@ -143,15 +144,21 @@ def _patch_io(patcher: Patcher) -> None:
     for owner, names in transports:
         if owner is not None:
             guard_methods(patcher, owner, "transport", names)
-    guard_methods(
-        patcher,
-        base_events.BaseEventLoop,
-        "event loop",
-        ("create_connection", "create_datagram_endpoint", "create_server", "subprocess_exec",
-         "subprocess_shell"),
-    )  # fmt: skip
+    loops: list[Any] = [base_events.BaseEventLoop]
+    with contextlib.suppress(ImportError):
+        # Written in C. If the thread filter keeps it from waking up, it aborts the process.
+        loops.append(importlib.import_module("uvloop").Loop)
+    for owner in loops:
+        names = (
+            "create_connection", "create_datagram_endpoint", "create_server", "subprocess_exec",
+            "subprocess_shell",
+        )  # fmt: skip
+        guard_methods(patcher, owner, "event loop", names)
+        _patch_wake_up(patcher, owner)
 
-    real = base_events.BaseEventLoop.call_soon_threadsafe
+
+def _patch_wake_up(patcher: Patcher, owner: Any) -> None:
+    real = owner.call_soon_threadsafe
 
     def call_soon_threadsafe(self: Any, callback: Any, *args: Any, context: Any = None) -> Any:
         frame = effect_frame()
@@ -166,7 +173,7 @@ def _patch_io(patcher: Patcher) -> None:
         with bypass():
             return real(self, callback, *args, context=context)
 
-    patcher.set(base_events.BaseEventLoop, "call_soon_threadsafe", call_soon_threadsafe)
+    patcher.set(owner, "call_soon_threadsafe", call_soon_threadsafe)
 
 
 # -- queues: a shared queue hands work to someone who will really do it ------------

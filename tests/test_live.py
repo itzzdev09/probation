@@ -21,7 +21,6 @@ from typing import Any
 import pytest
 
 import probation
-from probation import live
 from probation.live import live_effects
 from probation.rules import Rules
 
@@ -182,29 +181,12 @@ def test_objects_created_after_the_start_are_noticed(
         monkeypatch.setitem(globals(), "LATE", jobs)
     else:
         monkeypatch.setattr(SETTINGS, "jobs", jobs)
-    group(run, "new").members[0].look.due = 0.0  # it's time to look again
     new(2)
     run.drain()
     name = "LATE" if place == "global" else "SETTINGS.jobs"
     assert jobs.empty()
     assert group(run, "new").held == f"reaches {name}, which is a queue shared with live calls"
     assert run.stats["matched"] == 1
-
-
-def test_looks_take_a_small_part_of_the_time(monkeypatch: pytest.MonkeyPatch) -> None:
-    now, looks = 100.0, 0
-
-    def slow(*args: Any) -> None:
-        nonlocal now, looks
-        now, looks = now + 0.01, looks + 1
-
-    monkeypatch.setattr(live, "perf_counter", lambda: now)
-    monkeypatch.setattr(live, "live_effects", slow)
-    look = live.Look([uses_service], Rules(), {"tests"})
-    for _ in range(1000):
-        now += 0.001
-        assert look() is None
-    assert looks == pytest.approx(1000 * 0.001 / 0.2, abs=1)
 
 
 def test_a_held_group_keeps_serving_the_old_version(start: Any) -> None:

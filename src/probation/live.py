@@ -19,7 +19,6 @@ import threading
 import types
 from collections.abc import Iterable, Iterator
 from contextvars import ContextVar
-from time import perf_counter
 from typing import Any
 
 from .context import inspecting
@@ -43,34 +42,6 @@ _CODE = (types.FunctionType, types.BuiltinFunctionType)
 _LEAVES = frozenset({type(None), bool, int, float, complex, str, bytes})
 _MAX_DEPTH = 4
 _MAX_OBJECTS = 5000
-_REST = 20  # after a look, wait this many times as long as it took
-
-
-class Look:
-    """Checks what some functions can reach at this moment. Meant to be called often.
-
-    Applications also create clients and locks at startup or on first use, so one look at
-    the start isn't enough. `names` are the module-level objects that the plan says the
-    functions may use, such as `app.state:producer`.
-    """
-
-    def __init__(
-        self, functions: Iterable[types.FunctionType], rules: Rules, packages: set[str],
-        owner: type | None = None, names: Iterable[str] = (),
-    ) -> None:  # fmt: skip
-        self.functions, self.names = tuple(functions), tuple(names)
-        self.rules, self.packages, self.owner = rules, packages, owner
-        self.due = 0.0
-
-    def __call__(self) -> str | None:
-        """Why the functions can't be shadowed. None if they can, or if it's too soon to look."""
-        started = perf_counter()
-        if started < self.due:
-            return None
-        problem = live_effects(self.functions, self.rules, self.packages, self.owner, self.names)
-        ended = perf_counter()
-        self.due = ended + (ended - started) * _REST
-        return problem
 
 
 @functools.lru_cache(maxsize=4096)
@@ -207,7 +178,12 @@ def live_effects(
     functions: Iterable[types.FunctionType], rules: Rules, packages: set[str],
     owner: type | None = None, names: Iterable[str] = (),
 ) -> str | None:  # fmt: skip
-    """Why these functions can't be shadowed, judging by what they can reach. None if they can."""
+    """Why these functions can't be shadowed, judging by what they can reach. None if they can.
+
+    `names` are module-level objects that the plan says they may use, such as
+    `app.state:producer`. This runs before every shadow run, because applications also create
+    clients and locks at startup or on first use. It usually takes less than 0.1 ms.
+    """
     roots = tuple(functions)
     todo = [(_named(name), f"may use {name.replace(':', '.')}", 0) for name in names]
     if owner is not None:
