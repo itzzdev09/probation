@@ -292,6 +292,12 @@ State is in SQLite (WAL mode) behind a `StateStore` protocol.
   its path leads to another file, reconnects, and collects its evidence again.
 - Evidence is keyed by a hash of the group's old and new code. Each release records
   its groups and its policy, so the command line shows the rules the workers use.
+- Some servers load the application once and then fork their workers. A fork waits until
+  the store is not in use and closes the connection, because SQLite's must not be carried
+  into another process. The child starts with new threads and without evidence: what the
+  parent has not reported yet, the parent will report.
+- Linked groups split users by the same key, so a user gets the new version of all of
+  them or of none.
 
 **Repeated deploys.** If a second deploy happens before the first is promoted, its
 base already contains unproven code. `probation build --carry` keeps the older
@@ -351,6 +357,8 @@ continuously valid test rolls back when the share is credibly above 20%.
 | Store unreachable | last known state; no promotion |
 | Store file deleted | groups start again at SHADOW |
 | Worker killed | unflushed evidence lost, which only delays promotion |
+| Process forks | the child reports only its own calls |
+| Fork while the store hangs | the child serves the old versions |
 | Bundle doesn't match the running code | function reported as unsupported and left alone |
 | Bug in `probation` | old version serves |
 

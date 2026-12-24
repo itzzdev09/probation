@@ -39,13 +39,15 @@ log = logging.getLogger("probation")
 
 # Bound now, before the clock adapter replaces them.
 _perf_counter, _monotonic = perf_counter, monotonic
-_random = random.Random().random  # private, so the application's own sequence is untouched
+_generator = random.Random()  # private, so the application's own sequence is untouched
+_random = _generator.random
 
 _OLD, _NEW = Version.OLD, Version.NEW
 SERVE_OLD, SERVE_BOTH, SERVE_NEW = 0, 1, 2
 
 _UNSET = object()  # value of a context variable that has none
-MAX_ABANDONED = 2  # hung shadow threads tolerated per process
+MAX_ABANDONED = 2  # shadow threads a process may lose before it stops comparing
+_FORK_PATIENCE = 5.0  # seconds a fork may wait for the state thread; it needs milliseconds
 _BASELINE = 512  # served-version durations kept for the slow-canary check
 
 
@@ -145,7 +147,8 @@ class Runtime:
         self.refilled = _monotonic()
         self.wake = threading.Event()
         self.messages: collections.deque[str] = collections.deque(maxlen=100)
-        self.tick_lock = threading.Lock()
+        self.tick_lock = threading.Lock()  # held while the store is in use
+        self.forking = 0  # the thread that is about to fork and has the lock
         self.stopping = False
         self.supervisor: threading.Thread | None = None
 
@@ -160,7 +163,11 @@ class Runtime:
         self._tick(flush=False)
         self._start_threads()
         if hasattr(os, "register_at_fork"):
-            os.register_at_fork(after_in_child=self._after_fork)
+            os.register_at_fork(
+                before=self._before_fork,
+                after_in_parent=self._after_fork_in_parent,
+                after_in_child=self._after_fork_in_child,
+            )
 
     def _start_threads(self) -> None:
         self.worker = Worker(self.jobs, self._judge_job)
@@ -170,18 +177,49 @@ class Runtime:
         )
         self.supervisor.start()
 
-    def _after_fork(self) -> None:
-        if not self.stopping:  # threads and SQLite handles don't survive a fork
-            self.store.close()
-            self.jobs = queue.Queue(maxsize=self.policy.queue_size)
-            self.wake = threading.Event()
-            self.tick_lock = threading.Lock()
-            after_fork()
-            for group in self.groups.values():
-                group.lock = threading.Lock()
+    def _before_fork(self) -> None:
+        """Finish with the store. SQLite connections must not be carried into another process,
+        and if the state thread were inside SQLite now, its locks would stay locked there."""
+        if not self.stopping and self.tick_lock.acquire(timeout=_FORK_PATIENCE):
+            self.forking = threading.get_ident()
+            self.store.close()  # the next use connects again
+
+    def _after_fork_in_parent(self) -> None:
+        if self.forking == threading.get_ident():
+            self.forking = 0
+            self.tick_lock.release()
+
+    def _after_fork_in_child(self) -> None:
+        if self.stopping:
+            return
+        ready = self.forking == threading.get_ident()
+        # Only the forking thread lives on. What the others were doing is the parent's
+        # business, and the parent also reports what this process has seen until now.
+        self.forking = 0
+        self.tick_lock, self.wake = threading.Lock(), threading.Event()
+        self.jobs = queue.Queue(maxsize=self.policy.queue_size)
+        self.abandoned, self.disabled = 0, None
+        self.stats.clear()
+        self.messages.clear()
+        _generator.seed()
+        after_fork()
+        for group in self.groups.values():
+            group.lock = threading.Lock()
+            now = group.evidence
+            group.evidence = Evidence(now.epoch, now.stage, now.step)
+            group.running, group.paused = {}, 0
+        if ready:
             self._start_threads()
+            return
+        # A thread of the parent was using the store, so here it may not even be closed.
+        self.stopping = True
+        for group in self.groups.values():
+            self.roll_back(group, "forked while the state was in use")
+        log.warning("probation: forked while the state was in use; serving the old versions")
 
     def stop(self) -> None:
+        if self.stopping:
+            return
         self.stopping = True
         self.wake.set()
         if self.supervisor is not None:
