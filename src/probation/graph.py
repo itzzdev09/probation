@@ -15,7 +15,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 
 from .rules import MUTATORS
-from .source import Function, FunctionNode, Module
+from .source import Function, FunctionNode, Module, inner_blocks
 
 type Value = tuple[str, str]  # (module, name)
 
@@ -360,11 +360,9 @@ def _import_statements(body: list[ast.stmt]) -> Iterator[ast.Import | ast.Import
     for node in body:
         if isinstance(node, ast.Import | ast.ImportFrom):
             yield node
-        elif isinstance(node, ast.If | ast.Try):
-            yield from _import_statements(node.body)
-            yield from _import_statements(node.orelse)
-            for handler in getattr(node, "handlers", []):
-                yield from _import_statements(handler.body)
+        elif not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            for _, block in inner_blocks(node):
+                yield from _import_statements(block)
 
 
 def _names(node: ast.AST) -> set[str]:
@@ -384,24 +382,28 @@ def _parameter_types(node: FunctionNode) -> dict[str, ast.expr]:
 
 
 def _locals(node: FunctionNode) -> tuple[set[str], set[str]]:
-    """Names local to the function, and names it declares global."""
-    arguments = node.args
-    every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
-    names = {a.arg for a in every}
-    names |= {a.arg for a in (arguments.vararg, arguments.kwarg) if a is not None}
+    """Names local to the function or to a part of it, and names it declares global."""
+    names: set[str] = set()
     declared: set[str] = set()
     for item in ast.walk(node):
-        if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Store | ast.Del):
-            names.add(item.id)
-        elif isinstance(item, ast.Global):
-            declared.update(item.names)
-        elif isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef) and item is not node:
-            names.add(item.name)
-            names |= {a.arg for a in (*item.args.args, *item.args.kwonlyargs)}
-        elif isinstance(item, ast.Lambda):
-            names |= {a.arg for a in item.args.args}
-        elif isinstance(item, ast.ExceptHandler) and item.name:
-            names.add(item.name)
+        match item:
+            case ast.Name(id=name, ctx=ast.Store() | ast.Del()):
+                names.add(name)
+            case ast.Global():
+                declared.update(item.names)
+            case ast.arg(arg=name) | ast.MatchMapping(rest=str(name)):
+                names.add(name)
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() if item is not node:
+                names.add(item.name)
+            case (
+                ast.ExceptHandler(name=str(name))
+                | ast.MatchAs(name=str(name))
+                | ast.MatchStar(name=str(name))
+                | ast.TypeVar(name=name)
+                | ast.TypeVarTuple(name=name)
+                | ast.ParamSpec(name=name)
+            ):
+                names.add(name)
     return names - declared, declared
 
 
