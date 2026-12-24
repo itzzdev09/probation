@@ -69,6 +69,11 @@ The normal form is the same in every Python version, so a bundle built on 3.14 f
 application on 3.12. Its hash tells the runtime whether the code it finds is the code
 the bundle was built for.
 
+The plan also lists everything it can't put on probation: constants and classes, statements
+outside functions (`app.main:<module>`), new functions, names that are defined twice, such as
+a property with a setter, and files that can't be parsed or that no `import` can name. A
+`source` folder without Python files is an error, because an empty plan looks like a safe one.
+
 What a function can reach is worked out from the source: imports, annotations,
 constructors, `super()`, `with`. A method call on an object of unknown type is linked to
 every method of that name in the application. Too many links only cost coverage; a

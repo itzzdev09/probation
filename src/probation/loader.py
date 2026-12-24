@@ -10,6 +10,7 @@ import hashlib
 import inspect
 import types
 from collections.abc import Iterable
+from importlib.util import decode_source
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -170,7 +171,7 @@ def load_member(
     path = inspect.getsourcefile(module)
     if path is None:
         raise Unsupported("the module has no source file")
-    current = parse_module(name, path, Path(path).read_text(encoding="utf-8"))
+    current = parse_module(name, path, decode_source(Path(path).read_bytes()))
     function = current.functions.get(qualname)
     if function is None or fingerprint(function) != entry.new:
         raise Unsupported("the running code is not the code the bundle was built for")

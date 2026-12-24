@@ -11,7 +11,9 @@ from dataclasses import dataclass
 
 type FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 
+MODULE_CODE = "<module>"  # stands for statements that define no name, as in a traceback
 _FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
+_BLOCKS = ("body", "orelse", "finalbody", "handlers", "cases")
 
 
 def strip_docstrings[N: ast.AST](node: N) -> N:
@@ -20,7 +22,7 @@ def strip_docstrings[N: ast.AST](node: N) -> N:
     Only statements are copied: no expression contains a docstring.
     """
     out = copy.copy(node)
-    for part in ("body", "orelse", "finalbody", "handlers", "cases"):
+    for part in _BLOCKS:
         block = getattr(node, part, None)
         if isinstance(block, list):
             setattr(out, part, [strip_docstrings(item) for item in block])
@@ -62,7 +64,12 @@ class Function:
     qualname: str
     node: FunctionNode
     owner: str | None  # class qualname
-    copies: int = 1  # definitions with this name; more than one is ambiguous
+    earlier: tuple[FunctionNode, ...] = ()  # other definitions of this name, like a getter's
+
+    @property
+    def form(self) -> str:
+        """Normal form of everything that is defined under this name."""
+        return "\n".join(map(normal_form, (*self.earlier, self.node)))
 
     @property
     def is_async(self) -> bool:
@@ -108,22 +115,22 @@ def _collect(module: Module, body: Iterable[ast.stmt], owner: str | None) -> Non
         if isinstance(node, _FUNCTION):
             name = prefix + node.name
             known = module.functions.get(name)
-            copies = known.copies + 1 if known else 1
-            module.functions[name] = Function(name, node, owner, copies)
+            earlier = (*known.earlier, known.node) if known else ()
+            module.functions[name] = Function(name, node, owner, earlier)
         elif isinstance(node, ast.ClassDef):
             name = prefix + node.name
             module.classes[name] = node
             if owner is None:
-                _define(module, node.name, _class_shell(node))
+                _define(module, node.name, _without_functions(node))
             _collect(module, node.body, name)
-        elif isinstance(node, ast.If | ast.Try | ast.With):
-            for part in ("body", "orelse", "finalbody"):
-                _collect(module, getattr(node, part, []), owner)
-            for handler in getattr(node, "handlers", []):
-                _collect(module, handler.body, owner)
+        elif blocks := [block for _, block in inner_blocks(node)]:
+            for block in blocks:
+                _collect(module, block, owner)
             if owner is None:
                 for target in _assigned(node):
-                    _define(module, target, normal_form(node))
+                    _define(module, target, _without_functions(node))
+                if not _only_sets_names(node):
+                    _define(module, MODULE_CODE, _dump(_header(node)))
         elif owner is None:
             if isinstance(node, ast.Import | ast.ImportFrom):
                 source = "." * getattr(node, "level", 0) + (getattr(node, "module", "") or "")
@@ -133,6 +140,47 @@ def _collect(module: Module, body: Iterable[ast.stmt], owner: str | None) -> Non
                 continue
             for target in _assigned(node):
                 _define(module, target, normal_form(node))
+            if not _only_sets_names(node):
+                _define(module, MODULE_CODE, normal_form(node))
+
+
+def inner_blocks(node: ast.stmt) -> Iterator[tuple[str, list[ast.stmt]]]:
+    """The blocks inside a compound statement, and what each one is."""
+    for part in ("body", "orelse", "finalbody"):
+        block = getattr(node, part, None)
+        if block:
+            yield part, block
+    for handler in getattr(node, "handlers", ()):
+        yield "handler", handler.body
+    for case in getattr(node, "cases", ()):
+        yield "case", case.body
+
+
+def _header(node: ast.stmt) -> ast.stmt:
+    """A compound statement without its blocks."""
+    header = copy.copy(node)
+    for part in _BLOCKS:
+        if isinstance(getattr(node, part, None), list):
+            setattr(header, part, [])
+    return header
+
+
+def _is_text(node: ast.stmt) -> bool:
+    """A docstring, or another string that stands alone."""
+    return (
+        isinstance(node, ast.Expr)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+    )
+
+
+def _only_sets_names(node: ast.stmt) -> bool:
+    """False for functions, classes and whatever acts in another way, such as a call."""
+    if blocks := [block for _, block in inner_blocks(node)]:
+        if isinstance(node, (*_FUNCTION, ast.ClassDef)):
+            return False
+        return all(_only_sets_names(inner) for block in blocks for inner in block)
+    return isinstance(node, ast.Pass) or _is_text(node) or bool(_assigned(node))
 
 
 def _define(module: Module, name: str, form: str) -> None:
@@ -140,11 +188,18 @@ def _define(module: Module, name: str, form: str) -> None:
     module.values[name] = f"{known}\n{form}" if known else form
 
 
-def _class_shell(node: ast.ClassDef) -> str:
-    """A class without its methods, which are tracked one by one."""
-    shell = copy.copy(node)
-    shell.body = [s for s in node.body if not isinstance(s, _FUNCTION)] or [ast.Pass()]
-    return normal_form(shell)
+def _without_functions(node: ast.stmt) -> str:
+    """Normal form of a class or block without its functions, which are tracked one by one."""
+
+    def shell(part: ast.AST) -> ast.AST:
+        out = copy.copy(part)
+        for name, block in ast.iter_fields(part):
+            if name in _BLOCKS and isinstance(block, list):
+                kept = [x for x in block if not isinstance(x, (*_FUNCTION, ast.Pass))]
+                setattr(out, name, [shell(x) for x in kept])
+        return out
+
+    return _dump(shell(strip_docstrings(node)))
 
 
 def _assigned(node: ast.stmt) -> set[str]:

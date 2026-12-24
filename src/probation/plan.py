@@ -7,7 +7,8 @@ import fnmatch
 import functools
 import tomllib
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
+from importlib.util import decode_source
 from pathlib import Path
 
 from .errors import ProbationError
@@ -15,13 +16,7 @@ from .gitio import Repo
 from .graph import App, Refs
 from .loader import group_id
 from .rules import UNSAFE_METHODS, Rules
-from .source import (
-    Function,
-    Module,
-    changed_lines,
-    normal_form,
-    parse_module,
-)
+from .source import MODULE_CODE, Function, Module, changed_lines, parse_module
 
 _DEFAULT_EXCLUDE = (
     "tests/*", "*/tests/*", "test/*", "test_*.py", "*/test_*.py", "*_test.py", "conftest.py",
@@ -44,11 +39,17 @@ class Config:
         path = root / "pyproject.toml"
         if not path.exists():
             return cls()
-        section = tomllib.loads(path.read_text(encoding="utf-8")).get("tool", {})
-        section = section.get("probation", {})
-        unknown = set(section) - {"source", "exclude", "skip", "allow"}
+        try:
+            settings = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ProbationError(f"can't read {path}: {exc}") from exc
+        section = settings.get("tool", {}).get("probation", {})
+        unknown = set(section) - {f.name for f in fields(cls)}
         if unknown:
             raise ProbationError(f"unknown [tool.probation] settings: {', '.join(sorted(unknown))}")
+        for key, value in section.items():
+            if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+                raise ProbationError(f"[tool.probation] {key} must be a list of strings")
         return cls(**{key: tuple(value) for key, value in section.items()})
 
 
@@ -83,6 +84,8 @@ class Plan:
     removed_functions: list[str]
     skipped: list[str]  # by configuration, or not written by AI with --only-ai
     unparsed: list[str]
+    unnamed: list[str] = field(default_factory=list)  # changed files that can't be imported
+    empty: list[str] = field(default_factory=list)  # `source` folders without Python files
     carried: list[str] = field(default_factory=list)  # older than base, see `older`
     packages: list[str] = field(default_factory=list)  # the application's top-level names
 
@@ -108,52 +111,73 @@ def make_plan(
     config = config or Config.load(repo.root)
     head_sha = repo.commit(head)
     base_sha = repo.merge_base(base, head_sha)
-    before, bad_before = _read(repo, base_sha, config)
-    after, bad_after = _read(repo, head_sha, config, before)
-    plan = compare_modules(before, after, config, older)
+    before = _read(repo, base_sha, config)
+    after = _read(repo, head_sha, config, before.modules)
+    plan = compare_modules(before.modules, after.modules, config, older)
     plan.base, plan.head = base_sha, head_sha
-    plan.unparsed = sorted(bad_before | bad_after)
+    plan.unparsed = sorted(before.unparsed | after.unparsed)
+    plan.unnamed = sorted(p for p, data in after.unnamed.items() if before.unnamed.get(p) != data)
+    plan.empty = after.empty
     if only_ai:
         _keep_ai_changes(repo, plan)
-        _finish(plan, after, config)
+        _finish(plan, after.modules, config)
     return plan
+
+
+@dataclass(slots=True)
+class _Files:
+    """The application at one commit."""
+
+    modules: dict[str, Module] = field(default_factory=dict)
+    unparsed: set[str] = field(default_factory=set)
+    unnamed: dict[str, bytes] = field(default_factory=dict)
+    empty: list[str] = field(default_factory=list)
 
 
 def _read(
     repo: Repo, commit: str, config: Config, known: Mapping[str, Module] | None = None
-) -> tuple[dict[str, Module], set[str]]:
+) -> _Files:
     """Parse the application at one commit. Files that are as in `known` are not parsed again."""
     patterns = (*_DEFAULT_EXCLUDE, *config.exclude)
-    paths = [
-        p for p in repo.python_files(commit) if not any(fnmatch.fnmatch(p, x) for x in patterns)
-    ]
-    modules: dict[str, Module] = {}
-    bad: set[str] = set()
-    for path, source in repo.read(commit, paths).items():
-        name = module_name(path, config.source)
-        if name is None:
+    roots = [r.strip("/") for r in config.source]
+    paths = repo.python_files(commit)
+    found = _Files(empty=[r for r in roots if r not in ("", ".") and not _inside(paths, r)])
+    paths = [p for p in paths if not any(fnmatch.fnmatch(p, x) for x in patterns)]
+    for path, data in repo.read(commit, paths).items():
+        inner = _below(path, roots)
+        if inner is None:
             continue
-        same = known.get(name) if known else None
-        if same is not None and same.path == path and same.source == source:
-            modules[name] = same
+        name = module_name(inner)
+        if name is None:
+            found.unnamed[path] = data
             continue
         try:
-            modules[name] = parse_module(name, path, source)
+            source = decode_source(data)
+            same = known.get(name) if known else None
+            if same is not None and same.path == path and same.source == source:
+                found.modules[name] = same
+            else:
+                found.modules[name] = parse_module(name, path, source)
         except (SyntaxError, ValueError):
-            bad.add(path)
-    return modules, bad
+            found.unparsed.add(path)
+    return found
 
 
-def module_name(path: str, roots: Iterable[str]) -> str | None:
-    """`src/shop/cart.py` -> `shop.cart`."""
-    chosen = [r.strip("/") for r in roots if r.strip("/") not in ("", ".")]
+def _inside(paths: Iterable[str], root: str) -> bool:
+    return any(path.startswith(root + "/") for path in paths)
+
+
+def _below(path: str, roots: Iterable[str]) -> str | None:
+    """`src/shop/cart.py` -> `shop/cart.py`. None if the file is in none of the roots."""
+    chosen = [r for r in roots if r not in ("", ".")]
     for root in chosen or ["src"]:
         if path.startswith(root + "/"):
-            path = path[len(root) + 1 :]
-            break
-    else:
-        if chosen and "." not in roots:
-            return None
+            return path[len(root) + 1 :]
+    return None if chosen and len(chosen) == len(list(roots)) else path
+
+
+def module_name(path: str) -> str | None:
+    """`shop/cart.py` -> `shop.cart`. None if no `import` can name the file."""
     parts = path.removesuffix(".py").split("/")
     if parts[-1] == "__init__":
         parts.pop()
@@ -189,7 +213,7 @@ def compare_modules(
             previous = origin.functions.get(qualname)
             if previous is None:
                 plan.new_functions.append(fid)
-            elif normal_form(previous.node) != normal_form(function.node):
+            elif previous.form != function.form:
                 if fid in config.skip:
                     plan.skipped.append(fid)
                     continue
@@ -204,8 +228,8 @@ def compare_modules(
                 )  # fmt: skip
         plan.removed_functions += [f"{name}:{q}" for q in old.functions if q not in new.functions]
         plan.values += sorted(
-            {f"{name}:{v}" for m in (old, *carried) for v, form in m.values.items()
-             if new.values.get(v) != form}
+            {f"{name}:{v}" for m in (old, *carried) for v in (*m.values, MODULE_CODE)
+             if new.values.get(v) != m.values.get(v)}
         )  # fmt: skip
     for name, old in before.items():
         if name not in after:
@@ -264,7 +288,7 @@ def _union(a: Refs, b: Refs) -> Refs:
 def _shape_problems(change: Change) -> list[str]:
     old, new = change.old, change.new
     problems = []
-    if new.copies > 1 or old.copies > 1:
+    if new.earlier or old.earlier:
         problems.append("is defined more than once under this name")
     if new.node.name in UNSAFE_METHODS:
         problems.append(f"{new.node.name} is used by the comparison itself")
