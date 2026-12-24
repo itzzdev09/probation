@@ -105,6 +105,32 @@ def test_unsupported_changes_say_why(project: Project, old: str, new: str, reaso
     assert reason in reasons(plan, "f")
 
 
+@pytest.mark.parametrize(
+    ("body", "found"),
+    [
+        ("d = D; d[a] = X", "changes the module-level object D"),
+        ("d = D['x']; e = d.rows; e.append(X)", "changes the module-level object D"),
+        ("for row in D.values(): row.append(X)", "changes the module-level object D"),
+        ("D.get(a).append(X)", "changes the module-level object D"),
+        ("if (d := D.get(a)): d.n = X", "changes the module-level object D"),
+        ("d = D; d = dict(d); d[a] = X", "may change the module-level object D"),
+        ("d = dict(D); d[a] = X", None),
+        ("d = D.copy(); d[a] = X", None),
+        ("d = {}; d[a] = D, X", None),
+        ("a[1] = D[a] + X", None),
+    ],
+)
+def test_changing_a_shared_object_through_a_local_name(
+    project: Project, body: str, found: str | None
+) -> None:
+    """A shadow run would change it for live calls too."""
+    code = f"D = {{}}\ndef f(a):\n    {body}\n"
+    project.commit(app=code.replace("X", "1"))
+    project.commit(app=code.replace("X", "2"))
+    (change,) = project.plan().changes
+    assert change.reasons == ([found] if found else [])
+
+
 def test_removed_method_makes_the_old_version_unsupported(project: Project) -> None:
     project.commit(
         app="""
