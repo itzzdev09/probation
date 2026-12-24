@@ -545,7 +545,7 @@ class Runtime:
         started = _perf_counter()
         try:
             self._judge(job, worker)
-        except Exception:
+        except BaseException:  # the application's own __eq__ may raise anything
             self._internal_error("judge")
             if not worker.abandoned:
                 self._inconclusive(job.member.group, "internal error")
@@ -830,7 +830,7 @@ class Runtime:
                 group.evidence = Evidence(evidence.epoch, evidence.stage, evidence.step)
             try:
                 self.store.record(group.id, evidence)
-            except StoreUnavailable:
+            except BaseException:  # whatever it was, a difference must never get lost
                 with group.lock:
                     _merge(evidence, group.evidence)
                     group.evidence = evidence
