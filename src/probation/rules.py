@@ -19,7 +19,7 @@ _SAFE_STDLIB = frozenset(
     """
     abc array ast base64 bisect builtins calendar cmath codecs collections concurrent contextlib
     contextvars copy csv dataclasses decimal difflib email enum errno fnmatch fractions
-    functools gc graphlib gzip hashlib heapq hmac html importlib inspect io ipaddress itertools
+    functools graphlib gzip hashlib heapq hmac html importlib inspect io ipaddress itertools
     json keyword linecache locale logging lzma math mimetypes numbers operator pathlib pickle
     platform posixpath pprint queue quopri re reprlib statistics string stringprep struct sys
     textwrap threading timeit tokenize tomllib traceback types typing unicodedata warnings
@@ -57,6 +57,14 @@ _EFFECT_PARTS = {
         }
     ),
     "concurrent": frozenset({"futures.ProcessPoolExecutor", "futures.process"}),
+    "locale": frozenset({"setlocale"}),
+    "numpy": frozenset({"random"}),  # its global generator would advance for live calls too
+    "sys": frozenset(
+        """
+        stdout.write stderr.write stdout.buffer stderr.buffer stdin path modules settrace setprofile
+        setrecursionlimit setswitchinterval addaudithook excepthook displayhook monitoring
+        """.split()
+    ),
 }
 _HOW = {
     "smtplib": "sends email", "subprocess": "starts processes", "socket": "opens sockets",

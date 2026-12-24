@@ -56,6 +56,7 @@ class Tape:
     entries: list[Entry] = field(default_factory=list)
     ambient: dict[tuple[str, str], list[Ambient]] = field(default_factory=dict)
     uncontrolled: list[str] = field(default_factory=list)
+    spoiled: str | None = None  # why this one recording can't be used
     pending: int = 0  # background threads still running
     writes: int = 0
     closed: bool = False
@@ -72,8 +73,12 @@ class Tape:
             self.entries.append(entry)
             late = self.closed
         if late:
-            self.late(label)
+            self.late(f"{kind} call")
         return entry
+
+    def spoil(self, why: str) -> None:
+        if self.spoiled is None:
+            self.spoiled = why
 
     def note_uncontrolled(self, what: str) -> None:
         with self.lock:
@@ -99,11 +104,13 @@ class Tape:
             self.closed = True
             if self.uncontrolled:
                 return self.uncontrolled[0]
+            if self.spoiled:
+                return self.spoiled
             if self.pending:
                 return "a background thread was still running when the function returned"
             for entry in self.entries:
                 if not entry.done:
-                    return f"{entry.label} was still running when the function returned"
+                    return f"an {entry.kind} call was still running when the function returned"
         return None
 
 
@@ -162,7 +169,7 @@ class Replay:
         try:
             return compare(entry.detail, detail)
         except Incomparable as exc:
-            self.blocked = f"{entry.label}: {exc}"
+            self.blocked = f"{entry.kind} call: {exc}"
             raise UncontrolledEffect(self.blocked) from None
 
     def fail(self, diff: EffectDiff) -> None:

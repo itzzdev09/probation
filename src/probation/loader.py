@@ -7,16 +7,15 @@ import builtins
 import dis
 import hashlib
 import inspect
-import io
-import sys
 import types
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import versions
 from .context import Version
 from .errors import Unsupported
+from .live import live_effects
 from .rules import Rules
 from .runtime import Group, Member, parameter_names
 from .source import (
@@ -70,18 +69,11 @@ def find_live(module: types.ModuleType, qualname: str) -> tuple[types.FunctionTy
     return function, owner if isinstance(owner, type) else None
 
 
-def _codes(code: types.CodeType) -> Iterator[types.CodeType]:
-    yield code
-    for const in code.co_consts:
-        if isinstance(const, types.CodeType):
-            yield from _codes(const)
-
-
 def missing_names(code: types.CodeType, namespace: dict[str, Any]) -> list[str]:
     """Global names, and attributes of modules, that the code uses but no longer exist."""
     missing: list[str] = []
     known = vars(builtins)
-    for part in _codes(code):
+    for part in versions.nested_codes(code):
         previous: Any = None
         for instruction in dis.get_instructions(part):
             if instruction.opname in ("LOAD_GLOBAL", "LOAD_NAME"):
@@ -185,7 +177,7 @@ def load_member(
     live, owner = find_live(module, qualname)
     member = make_member(fid, group, old_module, current, qualname, live, owner)
     for one in (member.old.plain, live):
-        problem = live_effects(one, rules, packages)
+        problem = live_effects(one, rules, packages, owner)
         if problem:
             raise Unsupported(problem)
     return live, member
@@ -193,55 +185,6 @@ def load_member(
 
 def fingerprint(function: Function) -> str:
     return hashlib.sha256(normal_form(function.node).encode()).hexdigest()[:16]
-
-
-# C modules behind safe standard library ones.
-_SAFE_C = frozenset(
-    {"_thread", "_contextvars", "_asyncio", "_queue", "_random", "_struct", "_hashlib", "_weakref",
-     "_functools", "_operator", "_collections", "_decimal", "_json", "_sre", "_abc", "_pydecimal"}
-)  # fmt: skip
-
-
-def live_effects(function: types.FunctionType, rules: Rules, packages: set[str]) -> str | None:
-    """Look at the real objects behind the names a function uses.
-
-    The plan works from source, where `db = connect()` may hide anything. Here we can see
-    that a global holds an open file or a raw connection.
-    """
-    seen: set[int] = set()
-    todo: list[tuple[Any, str, int]] = [(function, function.__qualname__, 0)]
-    while todo and len(seen) < 5000:
-        value, name, depth = todo.pop()
-        if id(value) in seen:
-            continue
-        seen.add(id(value))
-        if isinstance(value, types.FunctionType):
-            if value is not function and value.__module__.partition(".")[0] not in packages:
-                problem = rules.refuses(value.__module__)
-                if problem:
-                    return f"reaches {name}, which {problem}"
-                continue
-            names = {n for code in _codes(value.__code__) for n in code.co_names}
-            space = value.__globals__
-            todo += [(space[n], n, 0) for n in sorted(names) if n in space]
-        elif isinstance(value, types.ModuleType | type):
-            continue  # what is used from these is visible in the source
-        elif isinstance(value, io.IOBase):
-            if value is not sys.stdout and value is not sys.stderr and value.writable():
-                return f"reaches {name}, which is an open file"
-        elif isinstance(value, dict | list | tuple | set) and depth < 4:
-            items = value.values() if isinstance(value, dict) else value
-            todo += [(v, name, depth + 1) for v in list(items)[:50]]
-        else:
-            home = type(value).__module__
-            if home.partition(".")[0] in packages:
-                if depth < 4 and hasattr(value, "__dict__"):
-                    todo += [(v, f"{name}.{k}", depth + 1) for k, v in vars(value).items()]
-            elif home not in _SAFE_C:
-                problem = rules.refuses(home)
-                if problem:
-                    return f"reaches {name}, which {problem}"
-    return None
 
 
 def make_member(

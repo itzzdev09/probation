@@ -87,11 +87,12 @@ def _clone(code: types.CodeType) -> types.CodeType:
     return code.replace(co_consts=consts)
 
 
-def _nested(code: types.CodeType) -> Iterable[types.CodeType]:
+def nested_codes(code: types.CodeType) -> Iterable[types.CodeType]:
+    """The code object and those of the functions, lambdas and comprehensions inside it."""
     yield code
     for const in code.co_consts:
         if isinstance(const, types.CodeType):
-            yield from _nested(const)
+            yield from nested_codes(const)
 
 
 def _rebuild(function: types.FunctionType, code: types.CodeType) -> types.FunctionType:
@@ -120,7 +121,7 @@ class Runnable:
         code = _clone(self.plain.__code__)
         if _tool is not None:
             events = (_mon.events.LINE if lines else 0) | (_mon.events.JUMP if jumps else 0)
-            for part in _nested(code):
+            for part in nested_codes(code):
                 _alive.append(part)
                 _watched[id(part)] = (member, int(version), lines)
                 _mon.set_local_events(_tool, part, events)

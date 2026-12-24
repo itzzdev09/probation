@@ -18,6 +18,7 @@ from . import effects, versions
 from .bundle import DEFAULT_BUNDLE, Bundle
 from .describe import words_in
 from .errors import ProbationError, Unsupported
+from .live import context_variables, live_effects
 from .loader import assemble, group_id, load_member, unwrap
 from .policy import Policy
 from .rules import Rules
@@ -101,6 +102,9 @@ def _trial_member(
 def _adopt(run: Runtime, make: Callable[[], Member], function: types.FunctionType) -> None:
     member = make()
     run.add(member.group)
+    packages = effects.ambient.app_packages
+    for one in (member.old.plain, member.new.plain):
+        member.group.held = member.group.held or live_effects(one, Rules(), packages)
     _undo.append(versions.redirect(function, run.dispatcher(member)))
 
 
@@ -181,6 +185,7 @@ def _create(
     top = {name.partition(".")[0] for name in packages}
     run = Runtime(store, policy or Policy(), _application_words(top))
     run.start(top)
+    run.context_vars = context_variables(top)
     _runtime = run
     return run
 

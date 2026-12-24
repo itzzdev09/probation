@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-import itertools
 import random
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -104,14 +104,16 @@ def test_the_served_version_may_change_its_arguments(start: Any) -> None:
 
 
 def test_noise_is_inconclusive_not_a_mismatch(start: Any) -> None:
-    counter = itertools.count()
+    issued = [0]
 
     def old() -> int:
-        return next(counter)
+        issued[0] += 1
+        return issued[0]
 
     @probation.trial(old=old)
     def ticket() -> int:
-        return next(counter) + 0
+        issued[0] = issued[0] + 1
+        return issued[0]
 
     run = start()
     for _ in range(5):
@@ -266,16 +268,14 @@ def test_shadow_that_loops_forever_is_stopped(start: Any) -> None:
 
 
 def test_shadow_stuck_in_c_code_is_abandoned(start: Any) -> None:
-    import threading
-
-    release = threading.Event()
-
     def old(n: int) -> int:
         return n
 
     @probation.trial(old=old)
     def stuck(n: int) -> int:
-        release.wait()
+        lock = threading.Lock()
+        lock.acquire()
+        lock.acquire()  # forever
         return n
 
     run = start(min_time_limit=0.05)
@@ -284,7 +284,6 @@ def test_shadow_stuck_in_c_code_is_abandoned(start: Any) -> None:
     while not run.stats["abandoned threads"] and time.monotonic() < deadline:
         time.sleep(0.02)
     assert stuck(2) == 2
-    release.set()
     run.drain()
     row = group(run, "stuck").row
     assert run.stats["abandoned threads"] == 1

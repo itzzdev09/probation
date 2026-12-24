@@ -9,6 +9,7 @@ answer and is a mismatch.
 from __future__ import annotations
 
 import asyncio
+import copy
 import ctypes
 import datetime as dt
 import gc
@@ -20,8 +21,11 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-from ..context import Frame, Mode, effect_frame
-from ..errors import EffectMismatch, UncontrolledEffect
+from ..compare import register_view
+from ..context import Frame, Mode, bypass, effect_frame
+from ..errors import EffectMismatch
+from ..snapshot import register_snapshot
+from .guard import check, guard_methods, is_private, mark_private
 from .patching import Patcher
 from .tape import EffectDiff
 
@@ -184,7 +188,9 @@ async def _async_sleep(delay: float, result: Any = None) -> Any:
 # -- random and uuid ---------------------------------------------------------------
 
 
-def draw(name: str, args: Any, produce: Callable[[], Any], depth: int = 3) -> Any:
+def draw(
+    name: str, args: Any, produce: Callable[[], Any], depth: int = 3, family: str = "random"
+) -> Any:
     """Record or replay one random draw made with `args`."""
     frame = effect_frame()
     if frame is None:
@@ -192,12 +198,13 @@ def draw(name: str, args: Any, produce: Callable[[], Any], depth: int = 3) -> An
     origin = _origin(depth)
     if frame.mode is Mode.RECORD:
         assert frame.tape is not None
-        value = produce()
-        frame.tape.keep("random", origin, name, args, value)
+        with bypass():  # one draw may make others
+            value = produce()
+        frame.tape.keep(family, origin, name, args, value)
         return value
     replay = frame.replay
     assert replay is not None
-    entry = replay.next_ambient("random", origin)
+    entry = replay.next_ambient(family, origin)
     if entry is None or entry.name != name or entry.args != args:
         kind = "extra" if entry is None else "different"
         expected = f"random draw {entry.name}" if entry is not None else None
@@ -270,18 +277,18 @@ def _patch_random(patcher: Patcher) -> None:
         x[:] = [x[i] for i in draw("shuffle", len(x), permute)]
         return None
 
-    def seed_(*args: Any, **kwargs: Any) -> None:
-        frame = effect_frame()
-        if frame is not None and frame.mode is Mode.REPLAY:
-            assert frame.replay is not None
-            frame.replay.block("random.seed")
-            raise UncontrolledEffect("random.seed")
-        real_seed(*args, **kwargs)
+    def denied(name: str) -> Callable[..., Any]:
+        real = getattr(random, name)
 
-    real_seed = random.seed
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            check(f"random.{name}")
+            return real(*args, **kwargs)
+
+        return wrapper
+
     for name, wrapper in (
         ("choice", choice_), ("choices", choices_), ("sample", sample_),
-        ("shuffle", shuffle_), ("seed", seed_),
+        ("shuffle", shuffle_), ("seed", denied("seed")), ("setstate", denied("setstate")),
     ):  # fmt: skip
         patcher.rebind(getattr(random, name), wrapper)
         patcher.set(random, name, wrapper)
@@ -312,6 +319,64 @@ def _patch_random(patcher: Patcher) -> None:
     patcher.rebind(uuid1, uuid1_)
 
 
+_COPY = "_probation_copy"
+
+
+def _copy_generator(generator: random.Random) -> random.Random:
+    if isinstance(generator, random.SystemRandom):
+        return generator  # has no state; its draws come from os.urandom
+    twin = copy.copy(generator)
+    twin.__dict__[_COPY] = True
+    return twin
+
+
+def _patch_generators(patcher: Patcher) -> None:
+    """`random.Random` objects shared between calls. A shadow run must not advance them.
+
+    The other methods of a generator are built on these two. One made during the call, or
+    copied for the shadow run, is used directly: it gives both versions the same numbers.
+    """
+    mark_private(patcher, random.Random)
+    register_snapshot(random.Random, _copy_generator)
+    register_view(
+        random.Random,
+        lambda r: "SystemRandom" if isinstance(r, random.SystemRandom) else r.getstate(),
+    )
+
+    def shared(name: str) -> None:
+        real = getattr(random.Random, name)
+
+        def method(self: random.Random, *args: Any) -> Any:
+            frame = effect_frame()
+            if frame is None or is_private(self, frame) or _COPY in self.__dict__:
+                return real(self, *args)
+            family = f"random generator {id(self)}"
+            return draw(name, args, lambda: real(self, *args), family=family)
+
+        method.__name__ = name
+        patcher.set(random.Random, name, method)
+
+    shared("random")
+    shared("getrandbits")
+    for name in ("seed", "setstate", "gauss"):  # these change its state
+        real = getattr(random.Random, name)
+
+        def method(
+            self: random.Random, *args: Any, _real: Any = real, _name: str = name, **kwargs: Any
+        ) -> Any:
+            frame = effect_frame()
+            if (
+                frame is not None
+                and frame.mode is Mode.REPLAY
+                and not is_private(self, frame)
+                and _COPY not in self.__dict__
+            ):
+                check(f"{_name} on a shared random generator")
+            return _real(self, *args, **kwargs)
+
+        patcher.set(random.Random, name, method)
+
+
 def install(patcher: Patcher) -> Callable[[], None] | None:
     """Patch clocks, sleep and random. Returns the undo for `datetime`, None if unsupported."""
     undo = _patch_datetime()
@@ -332,4 +397,7 @@ def install(patcher: Patcher) -> Callable[[], None] | None:
     patcher.rebind(asyncio.sleep, _async_sleep)
     patcher.set(asyncio, "sleep", _async_sleep)
     _patch_random(patcher)
+    _patch_generators(patcher)
+    if hasattr(time, "tzset"):
+        guard_methods(patcher, time, "time", ("tzset",))
     return undo

@@ -173,29 +173,45 @@ def _patch_io(patcher: Patcher) -> None:
 
 
 def _patch_queues(patcher: Patcher) -> None:
-    for owner, method in ((queue.Queue, "put"), (asyncio.Queue, "put_nowait")):
-        _patch_queue(patcher, owner, method)
+    for owner, methods in (
+        (queue.Queue, ("put", "get")),
+        (asyncio.Queue, ("put", "put_nowait", "get", "get_nowait")),
+    ):
+        for method in methods:
+            _patch_queue(patcher, owner, method)
+        mark_private(patcher, owner)
 
 
-def _patch_queue(patcher: Patcher, owner: Any, method: str) -> None:
-    real_init, real_put = owner.__init__, getattr(owner, method)
+def mark_private(patcher: Patcher, owner: Any) -> None:
+    """Remember which objects were made during the call: only those are safe to use."""
+    real_init = owner.__init__
 
     @functools.wraps(real_init)
     def init(self: Any, *args: Any, **kwargs: Any) -> None:
-        real_init(self, *args, **kwargs)
         frame = effect_frame()
         if frame is not None:
-            self._probation_frame = frame  # made during this call, so private to it
-
-    @functools.wraps(real_put)
-    def put(self: Any, *args: Any, **kwargs: Any) -> Any:
-        frame = effect_frame()
-        if frame is not None and getattr(self, "_probation_frame", None) is not frame:
-            check("put on a shared queue")
-        return real_put(self, *args, **kwargs)
+            self._probation_frame = frame
+        real_init(self, *args, **kwargs)
 
     patcher.set(owner, "__init__", init)
-    patcher.set(owner, method, put)
+
+
+def is_private(value: Any, frame: Frame) -> bool:
+    return getattr(value, "_probation_frame", None) is frame
+
+
+def _patch_queue(patcher: Patcher, owner: Any, method: str) -> None:
+    real = getattr(owner, method)
+    what = f"{method.removesuffix('_nowait')} on a shared queue"
+
+    @functools.wraps(real)
+    def guarded(self: Any, *args: Any, **kwargs: Any) -> Any:
+        frame = effect_frame()
+        if frame is not None and not is_private(self, frame):
+            check(what)
+        return real(self, *args, **kwargs)
+
+    patcher.set(owner, method, guarded)
 
 
 # -- threads: carry the version across ---------------------------------------------
