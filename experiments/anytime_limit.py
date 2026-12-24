@@ -9,11 +9,13 @@ the first time that happens. The ordinary limit is the exact binomial one, which
 from __future__ import annotations
 
 import random
+from concurrent.futures import ProcessPoolExecutor
 from math import exp, lgamma, log, log1p
 
 from probation.evidence import log_evidence
 
-RATE, RUNS, HORIZONS = 0.01, 2000, (300, 1000, 3000, 10_000)
+RATE, HORIZONS = 0.01, (300, 1000, 3000, 10_000)
+PARTS, RUNS = 10, 2000  # simulated services per part; parts run in parallel
 
 
 def binomial_cdf(k: int, n: int, p: float) -> float:
@@ -41,14 +43,19 @@ def first_wrong(rng: random.Random, calls: int) -> tuple[int | None, int | None]
     return ordinary, anytime
 
 
+def part(seed: int) -> list[tuple[int | None, int | None]]:
+    rng = random.Random(seed)
+    return [first_wrong(rng, HORIZONS[-1]) for _ in range(RUNS)]
+
+
 def main() -> None:
-    rng = random.Random(2026)
-    found = [first_wrong(rng, HORIZONS[-1]) for _ in range(RUNS)]
-    print(f"Services whose limit was ever wrong, out of {RUNS} (true rate {RATE:.0%})\n")
+    with ProcessPoolExecutor() as pool:
+        found = [one for chunk in pool.map(part, range(PARTS)) for one in chunk]
+    print(f"Services whose limit was ever wrong, out of {len(found):,} (true rate {RATE:.0%})\n")
     print("| calls | ordinary 95% limit | probation's limit |")
     print("|---|---|---|")
     for calls in HORIZONS:
-        a, b = (sum(f[i] is not None and f[i] <= calls for f in found) / RUNS for i in (0, 1))
+        a, b = (sum(f[i] is not None and f[i] <= calls for f in found) / len(found) for i in (0, 1))
         print(f"| {calls:,} | {a:.1%} | {b:.1%} |")
 
 
