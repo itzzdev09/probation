@@ -126,6 +126,28 @@ def test_a_rollback_reaches_every_worker(tmp_path: Path, spawn: Any) -> None:
     store.close()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows can't delete an open file")
+def test_deleting_the_store_under_running_workers(tmp_path: Path, spawn: Any) -> None:
+    workers = spawn("serve", count=3)
+    for _ in range(3):
+        store = SQLiteStore(tmp_path / "state.db")
+        wait_for(lambda s=store: [r for r in s.load().values() if r.stage == "promoted"])
+        for path in tmp_path.glob("state.db*"):
+            path.unlink()
+        store.close()
+    store = SQLiteStore(tmp_path / "state.db")
+    (row,) = wait_for(lambda: [r for r in store.load().values() if r.stage == "promoted"])
+    store.rollback(row.id, "still shared")
+    for one in workers:
+        assert one.poll() is None
+        for line in one.stdout:
+            if line.startswith("rolled back"):
+                break
+    with store._errors() as db:
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    store.close()
+
+
 class Failing(SQLiteStore):
     """A store that can be switched off."""
 
@@ -228,9 +250,10 @@ def test_a_replaced_store_starts_over(start: Any, tmp_path: Path) -> None:
     run.drain()
     the_group = group(run, "new")
     assert the_group.stage == "canary"
-    run.store.close()
-    for path in tmp_path.glob("state.db*"):
-        path.unlink()
+    with run.tick_lock:
+        run.store.close()
+        for path in tmp_path.glob("state.db*"):
+            path.unlink()
     run._tick(flush=True)
     assert the_group.stage == "shadow"
     row = the_group.row

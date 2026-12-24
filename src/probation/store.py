@@ -161,13 +161,13 @@ class SQLiteStore:
         self.clock = clock
         self._db: sqlite3.Connection | None = None
         self._version: int | None = None
-        self._inode: tuple[int, int] | None = None
+        self._files: tuple[int, ...] | None = None  # identity of the open files
 
     # -- connection ----------------------------------------------------------------
 
     def _connect(self) -> sqlite3.Connection:
-        if self._db is not None and self._file_id() != self._inode:
-            self.close()  # the file was replaced; the old one is no longer shared
+        if self._db is not None and self._identity() != self._files:
+            self.close()  # someone replaced the files; the ones we hold are no longer shared
         if self._db is None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             db = sqlite3.connect(
@@ -175,6 +175,9 @@ class SQLiteStore:
             )
             db.row_factory = sqlite3.Row
             try:
+                # On close, SQLite removes its log by name. If the file was replaced in the
+                # meantime, that would be the new file's log.
+                db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
                 db.execute("PRAGMA synchronous=NORMAL")
                 found = _schema(db)
                 if found is None:  # a new file; opening an existing one needs no write lock
@@ -186,22 +189,31 @@ class SQLiteStore:
             if found != str(SCHEMA_VERSION):
                 db.close()
                 raise StoreUnavailable(f"{self.path} has schema {found}, expected {SCHEMA_VERSION}")
-            self._db, self._inode, self._version = db, self._file_id(), None
+            self._db, self._files, self._version = db, self._identity(), None
         return self._db
 
-    @staticmethod
-    def _create(db: sqlite3.Connection) -> None:
-        db.execute("PRAGMA journal_mode=WAL")
+    def _create(self, db: sqlite3.Connection) -> None:
+        give_up = time.monotonic() + self.timeout
+        while True:
+            try:
+                db.execute("PRAGMA journal_mode=WAL")
+                break
+            except sqlite3.OperationalError:
+                # Another worker is doing the same. SQLite doesn't wait for this one by itself.
+                if time.monotonic() > give_up:
+                    raise
+                time.sleep(0.01)
         db.executescript(_SCHEMA)  # every statement is safe to repeat: workers may race here
         db.execute("INSERT OR IGNORE INTO meta VALUES ('key', ?)", (secrets.token_hex(32),))
         db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
 
-    def _file_id(self) -> tuple[int, int] | None:
+    def _identity(self) -> tuple[int, ...] | None:
+        """The database and its log, which must belong together."""
         try:
-            info = os.stat(self.path)
+            found = [os.stat(f"{self.path}{suffix}") for suffix in ("", "-wal")]
         except OSError:
             return None
-        return info.st_dev, info.st_ino
+        return tuple(number for info in found for number in (info.st_dev, info.st_ino))
 
     @contextmanager
     def _errors(self) -> Iterator[sqlite3.Connection]:

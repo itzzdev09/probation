@@ -732,8 +732,7 @@ class Runtime:
                 self._flush()
             rows = self.store.load()
             if any(gid not in rows for gid in self.groups):
-                versions.forget_proven()  # someone replaced the store: start over
-                self._register()
+                self._register()  # someone replaced the store
                 rows = self.store.load()
             self._apply(rows)
             self._push_rollbacks()
@@ -789,6 +788,8 @@ class Runtime:
                 group.stored_rollback = True
 
     def _apply(self, rows: dict[str, GroupRow]) -> None:
+        if any(self._lost_lines(group, rows[group.id]) for group in self.groups.values()):
+            versions.forget_proven()  # the store was replaced: look at every line again
         for group in self.groups.values():
             row = rows[group.id]
             component = connected(rows, group.id)
@@ -818,6 +819,13 @@ class Runtime:
                     evidence.matched = 0
                     evidence.epoch, evidence.stage, evidence.step = now
             self._refresh_mode(group)
+
+    @staticmethod
+    def _lost_lines(group: Group, row: GroupRow) -> bool:
+        """True if the store doesn't know of a line this process has proven and reported."""
+        proven = versions.proven & set(row.unproven)
+        with group.lock:
+            return bool(proven - group.evidence.lines)
 
     def _refresh_mode(self, group: Group) -> None:
         stage = group.stage

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -189,6 +190,14 @@ def test_changes_from_other_connections_are_noticed(store: SQLiteStore, tmp_path
     store.load()
     assert not store.changed()
     other.close()
+
+
+def test_many_workers_may_create_the_file_at_once(tmp_path: Path) -> None:
+    for round_ in range(10):
+        path = tmp_path / f"{round_}.db"
+        with ThreadPoolExecutor(8) as pool:
+            keys = {k.result() for k in [pool.submit(SQLiteStore(path).key) for _ in range(8)]}
+        assert len(keys) == 1
 
 
 def test_latest_release(store: SQLiteStore, clock: Clock) -> None:
