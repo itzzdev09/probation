@@ -131,6 +131,29 @@ def test_effects_are_found_through_helpers_and_modules(project: Project) -> None
     assert reasons(project.plan(), "buy").startswith("calls shop.mail:send, which uses smtplib")
 
 
+def test_background_tasks_are_not_calls(project: Project) -> None:
+    code = """
+        import smtplib
+        from fastapi import BackgroundTasks
+
+        def email(to):
+            smtplib.SMTP("mail").sendmail("me", to, "hi")
+
+        def later(tasks: BackgroundTasks, to):
+            tasks.add_task(email, to)
+            return 1
+
+        def now(tasks: list, to):
+            tasks.add_task(email, to)
+            return 1
+        """
+    project.commit(app=code)
+    project.commit(app=code.replace("return 1", "return 2"))
+    plan = project.plan()
+    assert list(plan.groups.values()) == [["app:later"]]
+    assert [c.id for c in plan.unsupported] == ["app:now"]
+
+
 def test_changed_constant_is_found_through_an_unchanged_helper(project: Project) -> None:
     project.commit(
         app="""

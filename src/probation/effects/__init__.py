@@ -38,6 +38,11 @@ def install(packages: set[str]) -> set[str]:
 
             postgres.install(_patcher)
             installed.add("psycopg")
+        if "starlette" in sys.modules:
+            from . import request
+
+            request.install()
+            installed.add("starlette")
     _patcher.rebind_modules(frozenset(ambient.app_packages))
     return installed
 

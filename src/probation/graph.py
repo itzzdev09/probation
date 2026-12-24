@@ -474,8 +474,13 @@ class _Reader:
             if isinstance(func, ast.Attribute):
                 self._method(func, thing)
         else:
+            thing = None
             self.visit(func)
-        for argument in (*node.args, *node.keywords):
+        arguments = [*node.args, *node.keywords]
+        if thing is not None and thing.name.endswith("BackgroundTasks.add_task"):
+            # The framework runs it after the response, and never for a shadow run.
+            arguments = [a for a in arguments[1:] if getattr(a, "arg", None) != "func"]
+        for argument in arguments:
             self.visit(argument)
 
     def _open(self, node: ast.Call) -> None:
