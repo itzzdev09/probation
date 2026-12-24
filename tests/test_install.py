@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import queue
+import sys
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -294,6 +295,21 @@ def test_places_of_module_level_objects(project: Project) -> None:
         "shop.state:service.rate",
         "shop.state:service.send",
     ]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="annotations are evaluated at once")
+def test_annotations_that_only_type_checkers_can_evaluate(release: Callable[..., Any]) -> None:
+    text = """
+        from typing import TYPE_CHECKING
+        if TYPE_CHECKING:
+            from decimal import Decimal
+        def f(n: Decimal, by: int = 2) -> Decimal: return n * by
+        """
+    app, run = release(text, text.replace("n * by", "by * n"))
+    assert not run.unsupported
+    assert app.f(2) == 4
+    run.drain()
+    assert group(run, ":f").row.matched == 1
 
 
 def test_an_internal_error_does_not_stop_the_application(

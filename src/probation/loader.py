@@ -126,7 +126,7 @@ def _defaults(
     def value(name: str, node: ast.expr) -> Any:
         # Reuse the live object if it is the same expression, so sentinels keep working.
         try:
-            current = inspect.signature(live).parameters.get(name)
+            current = versions.signature(live).parameters.get(name)
             text = ast.dump(node)
             if current is not None and _live_default_text(live).get(name) == text:
                 return current.default
@@ -177,8 +177,8 @@ def load_member(
     old_module = parse_module(name, path, release.sources[entry.source])
     live, owner = find_live(module, qualname)
     member = make_member(fid, group, old_module, current, qualname, live, owner)
-    versions = (member.old.plain, member.new.plain)
-    member.look = functools.partial(live_effects, versions, rules, packages, owner, entry.uses)
+    both = (member.old.plain, member.new.plain)
+    member.look = functools.partial(live_effects, both, rules, packages, owner, entry.uses)
     problem = member.look()
     if problem is not None:
         raise Unsupported(problem)

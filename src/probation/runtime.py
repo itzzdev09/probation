@@ -991,4 +991,4 @@ def bucket(group: str, key: str) -> float:
 
 def parameter_names(function: types.FunctionType) -> tuple[str, ...]:
     kinds = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
-    return tuple(n for n, p in inspect.signature(function).parameters.items() if p.kind in kinds)
+    return tuple(n for n, p in versions.signature(function).parameters.items() if p.kind in kinds)
