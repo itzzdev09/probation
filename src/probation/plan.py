@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, fields
 from importlib.util import decode_source
 from pathlib import Path
+from posixpath import normpath
 
 from .errors import ProbationError
 from .gitio import Repo
@@ -139,9 +140,9 @@ def _read(
 ) -> _Files:
     """Parse the application at one commit. Files that are as in `known` are not parsed again."""
     patterns = (*_DEFAULT_EXCLUDE, *config.exclude)
-    roots = [r.strip("/") for r in config.source]
+    roots = [normpath(root) for root in config.source]
     paths = repo.python_files(commit)
-    found = _Files(empty=[r for r in roots if r not in ("", ".") and not _inside(paths, r)])
+    found = _Files(empty=[root for root in roots if not _inside(paths, root)])
     paths = [p for p in paths if not any(fnmatch.fnmatch(p, x) for x in patterns)]
     for path, data in repo.read(commit, paths).items():
         inner = _below(path, roots)
@@ -164,16 +165,15 @@ def _read(
 
 
 def _inside(paths: Iterable[str], root: str) -> bool:
-    return any(path.startswith(root + "/") for path in paths)
+    return any(root == "." or path.startswith(root + "/") for path in paths)
 
 
-def _below(path: str, roots: Iterable[str]) -> str | None:
+def _below(path: str, roots: list[str]) -> str | None:
     """`src/shop/cart.py` -> `shop/cart.py`. None if the file is in none of the roots."""
-    chosen = [r for r in roots if r not in ("", ".")]
-    for root in chosen or ["src"]:
+    for root in roots or ["src"]:
         if path.startswith(root + "/"):
             return path[len(root) + 1 :]
-    return None if chosen and len(chosen) == len(list(roots)) else path
+    return path if not roots or "." in roots else None
 
 
 def module_name(path: str) -> str | None:

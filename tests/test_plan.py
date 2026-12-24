@@ -9,6 +9,7 @@ import pytest
 
 from probation.errors import ProbationError
 from probation.loader import fingerprint
+from probation.plan import Config
 from probation.source import changed_lines, parse_module
 
 from .conftest import Project
@@ -389,6 +390,22 @@ def test_files_that_no_import_can_name(project: Project) -> None:
     plan = project.plan()
     assert supported(plan) == ["f"]
     assert plan.unnamed == ["billing-api/app.py"]
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ((), ["app", "tools.build"]),  # `src` and the top of the repository
+        ((".",), ["src.app", "tools.build"]),
+        (("./src/",), ["app"]),
+        (("src", "."), ["app", "tools.build"]),
+    ],
+)
+def test_source_folders(project: Project, source: tuple[str, ...], found: list[str]) -> None:
+    project.commit(src__app="def f(): return 1", tools__build="def f(): return 1")
+    project.commit(src__app="def f(): return 2", tools__build="def f(): return 2")
+    changes = project.plan(config=Config(source=source)).changes
+    assert [c.id.partition(":")[0] for c in changes] == found
 
 
 @pytest.mark.parametrize(
