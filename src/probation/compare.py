@@ -45,6 +45,12 @@ def register_view(kind: type, view: Callable[[Any], Any]) -> None:
     _views[kind] = view
 
 
+def viewed(value: Any) -> Any:
+    """What to compare instead of `value`, or `value` itself."""
+    view = next((_views[base] for base in type(value).__mro__ if base in _views), None)
+    return value if view is None else view(value)
+
+
 def compare(old: Any, new: Any, path: Path = (), *, tolerance: float = 0.0) -> list[Diff]:
     """Return the differences, empty if the values are the same."""
     comparison = _Comparison(tolerance)
@@ -102,9 +108,9 @@ class _Comparison:
         if pair in self.seen:
             return
         self.seen.add(pair)
-        view = next((_views[base] for base in cls.__mro__ if base in _views), None)
-        if view is not None:
-            self.walk(view(old), view(new), path)
+        view = viewed(old)
+        if view is not old:
+            self.walk(view, viewed(new), path)
         elif isinstance(old, enum.Enum):
             self.walk(old.name, new.name, path)
         elif isinstance(old, Mapping) and _has_builtin_shape(cls, dict):

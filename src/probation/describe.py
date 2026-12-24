@@ -18,11 +18,12 @@ from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
-from .compare import Diff, Path, compare
+from .compare import Diff, Path, compare, viewed
 from .effects.tape import EffectDiff
 
 _MAX_FINDINGS = 5
 _MAX_ITEMS = 8
+_INSTEAD = "made instead of "
 
 
 @dataclass(slots=True)
@@ -30,11 +31,24 @@ class Failure:
     """An exception a version raised, without its traceback."""
 
     kind: str
-    args: Any
+    args: Any  # and public attributes: HTTPException(status_code=404) has no args
 
     @classmethod
     def of(cls, exc: BaseException) -> Failure:
-        return cls(f"{type(exc).__module__}.{type(exc).__qualname__}", exc.args)
+        details: Any = viewed(exc)
+        if details is exc:
+            state = {k: v for k, v in vars(exc).items() if not k.startswith("_")}
+            custom = state and type(exc).__init__ is not Exception.__init__
+            # A custom exception's args only show how it was called: E(404) or E(status=404).
+            details = (_message(exc) if custom else exc.args, state) if state else exc.args
+        return cls(f"{type(exc).__module__}.{type(exc).__qualname__}", details)
+
+
+def _message(exc: BaseException) -> Any:
+    try:
+        return str(exc)
+    except Exception:
+        return exc.args
 
 
 @dataclass(slots=True)
@@ -121,7 +135,7 @@ def _effect_findings(effect: EffectDiff, *, reverse: bool) -> list[Finding]:
         first, second = effect.expected, effect.label
         if reverse:
             first, second = second, first or ""
-        return [Finding(f"call {second}", (), f"made instead of {first}", valued=False)]
+        return [Finding(f"call {second}", (), f"{_INSTEAD}{first}", valued=False)]
     text = "made by the new version only" if kind == "extra" else "no longer made"
     return [Finding(f"call {effect.label}", (), text, valued=False)]
 
@@ -205,6 +219,9 @@ def _datetime_relation(old: dt.datetime, new: dt.datetime) -> str:
     return f"datetime {direction}"
 
 
+_SQL = frozenset({"call", "postgres", "commit", "rollback"})  # words of our own
+
+
 # -- redaction ---------------------------------------------------------------------
 
 
@@ -218,7 +235,7 @@ class Describer:
 
     def signature(self, items: list[Finding]) -> list[str]:
         """Sorted, value-free lines that identify the kind of mismatch."""
-        lines = {f"{self.place(f)}: {f.relation}" for f in items}
+        lines = {f"{self.place(f)}: {self.what(f)}" for f in items}
         return sorted(lines)[:_MAX_FINDINGS]
 
     def place(self, f: Finding) -> str:
@@ -226,6 +243,12 @@ class Describer:
         if f.path:
             where += (" " if f.where.startswith("call ") else "") + self.path(f.path)
         return where
+
+    def what(self, f: Finding) -> str:
+        if f.relation.startswith(_INSTEAD):
+            other = self.label(f"call {f.relation.removeprefix(_INSTEAD)}")
+            return _INSTEAD + other.removeprefix("call ")
+        return f.relation
 
     def path(self, path: Path) -> str:
         out = ""
@@ -240,7 +263,10 @@ class Describer:
         return out
 
     def label(self, label: str) -> str:
-        """Hide URL segments that don't appear in the source: they may be data."""
+        """Hide parts of URLs and SQL that don't appear in the source: they may be data."""
+        if label.startswith("call postgres: "):
+            known = self.words | _SQL
+            return re.sub(r"[^\W\d]\w*", lambda m: m[0] if m[0] in known else "?", label)
         match = re.match(r"(call \w+ \w+://[^/ ]+)(/.*)?$", label)
         if match is None or match[2] is None:
             return label
@@ -250,7 +276,7 @@ class Describer:
     def example(self, items: list[Finding], arguments: Any) -> dict[str, Any]:
         shown = []
         for f in items[:_MAX_FINDINGS]:
-            entry = {"where": self.place(f), "what": f.relation}
+            entry = {"where": self.place(f), "what": self.what(f)}
             if f.valued:
                 entry |= {"old": self.render(f.old), "new": self.render(f.new)}
                 if _is_number(f.old) and _is_number(f.new):
