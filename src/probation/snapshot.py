@@ -12,6 +12,7 @@ import copy
 import datetime as _dt
 import enum
 import logging
+import operator
 import re
 import threading
 import types
@@ -67,7 +68,9 @@ def snapshot[T](value: T, limit: int = DEFAULT_LIMIT) -> T:
 class _Copier:
     def __init__(self, limit: int) -> None:
         self.left = limit
+        self.originals: list[Any] = []  # ids are only unique among live objects
         self.memo: dict[int, Any] = {}
+        self.memo[id(self.memo)] = self.originals  # where `copy.deepcopy` keeps them too
 
     def copy(self, x: Any) -> Any:
         cls = type(x)
@@ -98,8 +101,7 @@ class _Copier:
 
     def keep(self, x: Any, y: Any) -> Any:
         self.memo[id(x)] = y
-        # Hold a reference to the original: ids are only unique among live objects.
-        self.memo.setdefault(id(self.memo), []).append(x)
+        self.originals.append(x)
         return y
 
     def plain(self, x: Any) -> Any:
@@ -144,11 +146,16 @@ class _Copier:
             raise SnapshotError("value is too large to copy")
         return len(x)
 
+    # Most values are text and numbers. For the three commonest containers, the check is
+    # repeated here because a call for each of them is most of the cost of a snapshot.
+
     def dict_(self, x: dict[Any, Any]) -> Any:
         self.items(x)
         y: dict[Any, Any] = self.keep(x, {})
         for key, value in x.items():
-            y[self.copy(key)] = self.copy(value)
+            y[key if type(key) in _ATOMIC else self.copy(key)] = (
+                value if type(value) in _ATOMIC else self.copy(value)
+            )
         return y
 
     def ordered(self, x: Any) -> Any:
@@ -168,7 +175,7 @@ class _Copier:
     def list_(self, x: list[Any]) -> Any:
         self.items(x)
         y: list[Any] = self.keep(x, [])
-        y.extend([self.copy(item) for item in x])
+        y.extend([item if type(item) in _ATOMIC else self.copy(item) for item in x])
         return y
 
     def deque_(self, x: deque[Any]) -> Any:
@@ -179,8 +186,8 @@ class _Copier:
 
     def tuple_(self, x: tuple[Any, ...]) -> Any:
         self.items(x)
-        items = [self.copy(item) for item in x]
-        if all(a is b for a, b in zip(x, items, strict=True)):
+        items = [item if type(item) in _ATOMIC else self.copy(item) for item in x]
+        if all(map(operator.is_, x, items)):
             return x
         # A tuple that contains itself through a list was already copied by now.
         return self.memo.get(id(x)) or self.keep(x, tuple(items))
