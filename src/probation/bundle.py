@@ -23,7 +23,7 @@ class Entry:
     old: str  # fingerprint of the old function
     new: str  # fingerprint of the new function
     source: str  # key of the old source file
-    uses: list[str]  # module-level objects it may reach, such as "app.state:producer"
+    uses: list[str]  # module-level objects it may reach, such as "app.main:service.rate"
 
 
 @dataclass(slots=True)

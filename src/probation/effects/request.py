@@ -18,6 +18,7 @@ from starlette.responses import Response
 from ..compare import register_view
 from ..context import Mode, bypass, effect_frame
 from ..errors import SnapshotError, UncontrolledEffect
+from ..live import namespaces
 from ..snapshot import register_snapshot, snapshot
 
 type Message = MutableMapping[str, Any]
@@ -102,6 +103,8 @@ def install() -> None:
     register_snapshot(Request, _copy_request)
     register_snapshot(Starlette, _copy_app)
     register_snapshot(State, lambda s: type(s)(snapshot(s._state)))
+    namespaces[State] = lambda s: s._state
+    namespaces[Starlette] = lambda a: {"state": a.state}
     register_view(HTTPConnection, _view_request)
     register_view(Starlette, lambda a: ("app", a.state._state))
     register_view(State, lambda s: s._state)

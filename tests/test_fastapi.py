@@ -5,6 +5,8 @@ from __future__ import annotations
 import collections
 import importlib
 import logging
+import queue
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -252,3 +254,34 @@ def test_the_default_key() -> None:
     assert ask() is None
     assert ask(client=("10.0.0.1", 5)) == "10.0.0.1"
     assert ask(client=("10.0.0.1", 5), headers=[(b"authorization", b"Bearer t")]) == "Bearer t"
+
+
+def test_objects_in_app_state_are_looked_at_one_by_one(serve: Callable[..., Any]) -> None:
+    """What a function doesn't use, such as a lock next to it, is no reason to refuse it."""
+    old = """
+    def push(n):
+        return n + app.state.step
+
+    def store(n):
+        if app.state.jobs is not None:
+            app.state.jobs.put(n)
+        return n
+
+    @app.get("/push/{n}")
+    def push_it(n: int):
+        return push(n) + store(n)
+    """
+    new = old.replace("return n +", "return 0 + n +").replace("return n\n", "return n + 0\n")
+    client, run, module = serve(old, new)
+    module.app.state.step, module.app.state.lock = 1, threading.Lock()
+    module.app.state.jobs = None
+    assert client.get("/push/1").json() == 3
+    assert counts(run) == (2, 0, 0)
+    module.app.state.jobs = queue.SimpleQueue()
+    assert client.get("/push/1").json() == 3
+    assert counts(run) == (3, 0, 1)
+    assert group(run, ":push").held is None
+    assert group(run, ":store").held.endswith(
+        "app.state.jobs, which is a queue shared with live calls"
+    )
+    assert module.app.state.jobs.qsize() == 1

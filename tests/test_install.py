@@ -256,6 +256,46 @@ def test_the_plan_says_which_objects_to_watch(project: Project, tmp_path: Path) 
         probation.stop()
 
 
+def test_places_of_module_level_objects(project: Project) -> None:
+    """Exact names, so that the runtime looks at `state.jobs` and not at all of `state`."""
+    project.commit(
+        shop____init__="",
+        shop__state="""
+            class Service:
+                RATE = 2
+                def send(self): return LOG.rows
+            service, LOG = Service(), None
+            def helper(): return OTHER.x
+            """,
+        shop__app="""
+            import json
+            from fastapi import FastAPI
+            from . import state
+            from .state import service as svc, Service
+            app = FastAPI()
+            def f(n):
+                import shop.state as late
+                svc.send(n)
+                state.helper()
+                json.dumps(n)
+                local = state
+                return app.state.jobs.size, late.service.rate, Service.RATE, created.later, len(n)
+            """,
+    )
+    code = (project.root / "shop" / "app.py").read_text(encoding="utf-8")
+    project.commit(shop__app=code.replace("len(n)", "1 + len(n)"))
+    (change,) = project.plan().changes
+    assert change.uses == [
+        "shop.app:app.state.jobs.size",
+        "shop.app:created.later",
+        "shop.state:LOG.rows",
+        "shop.state:OTHER.x",
+        "shop.state:Service.RATE",
+        "shop.state:service.rate",
+        "shop.state:service.send",
+    ]
+
+
 def test_an_internal_error_does_not_stop_the_application(
     release: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
