@@ -13,6 +13,7 @@ import random
 import socket
 import sys
 import threading
+import tracemalloc
 import types
 from contextvars import ContextVar
 from decimal import Decimal
@@ -159,6 +160,23 @@ def test_looking_at_an_object_does_not_run_its_code(server: Any) -> None:
     assert effects([lambda: send]) is None
     connect = _socket.getaddrinfo
     assert effects([lambda: connect]) == "reaches connect, which uses _socket, which has no adapter"
+
+
+def test_large_containers_are_not_copied(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The look comes before every shadow run, and copying stops all other threads."""
+    cache = dict.fromkeys(range(300_000))
+    rows = collections.deque(range(300_000))
+
+    def reads(n: int) -> bool:
+        return n in cache and n in rows
+
+    live_effects([reads], Rules(), {"tests"})
+    tracemalloc.start()
+    try:
+        assert live_effects([reads], Rules(), {"tests"}) is None
+        assert tracemalloc.get_traced_memory()[1] < 100_000  # a copy takes 2.4 MB
+    finally:
+        tracemalloc.stop()
 
 
 def test_exact_names() -> None:

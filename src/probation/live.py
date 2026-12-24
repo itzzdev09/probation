@@ -21,6 +21,7 @@ import threading
 import types
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextvars import ContextVar
+from itertools import chain, islice
 from typing import Any
 
 from .context import inspecting
@@ -45,6 +46,7 @@ _LEAVES = frozenset({type(None), bool, int, float, complex, str, bytes})
 # Library classes that applications keep their own objects in, and how to list those.
 namespaces: dict[type, Callable[[Any], Mapping[str, Any]]] = {types.SimpleNamespace: vars}
 _MAX_DEPTH = 4
+_MAX_ITEMS = 50
 _MAX_OBJECTS = 5000
 
 
@@ -137,12 +139,21 @@ def _shared(value: Any) -> str | None:
     return None
 
 
+def _first(items: Iterable[Any]) -> list[Any]:
+    """The first items, without a copy of a large container.
+
+    `chain` asks for the iterator only once `list` runs, so all of it is a single step for
+    other threads. They can't change the container halfway through.
+    """
+    return list(islice(chain(items), _MAX_ITEMS))
+
+
 def _inside(value: Any, packages: set[str]) -> Iterator[tuple[str, Any]]:
     """What can be reached through an object, with a suffix for its name."""
     if _is(value, dict):
-        yield from (("", v) for v in list(dict.values(value))[:50])
+        yield from (("", v) for v in _first(dict.values(value)))
     elif _is(value, (list, tuple, set, frozenset, collections.deque)):
-        yield from (("", v) for v in list(value)[:50])
+        yield from (("", v) for v in _first(value))
     elif _is(value, functools.partial):
         yield from (("", v) for v in (value.func, value.args, value.keywords))
     elif _is(value, types.MethodType):
