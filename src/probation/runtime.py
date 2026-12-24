@@ -101,6 +101,7 @@ class Group:
         self.links: set[str] = set()
         # Canary health
         self.baseline: collections.deque[float] = collections.deque(maxlen=_BASELINE)
+        self.timed = 0  # calls added to the baseline so far
         self.slow_limit: float | None = None
         self.alarm = RateAlarm(allowed=0.2, suspected=0.5)
         self.old_failures: set[str] = set()
@@ -490,9 +491,8 @@ class Runtime:
             return
         if version is _OLD:
             group.baseline.append(duration)
-            if len(group.baseline) >= 100 and (
-                group.slow_limit is None or len(group.baseline) % 64 == 0 or _random() < 0.02
-            ):
+            group.timed += 1
+            if group.timed >= 100 and (group.slow_limit is None or group.timed % 64 == 0):
                 ordered = sorted(group.baseline)
                 group.slow_limit = ordered[int(len(ordered) * 0.95)] * 1.2 + 0.001
         elif group.slow_limit is not None and group.alarm.add(duration > group.slow_limit):

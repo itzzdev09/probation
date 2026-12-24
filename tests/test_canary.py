@@ -14,6 +14,7 @@ import pytest
 
 import probation
 from probation.cli import main
+from probation.context import Version
 from probation.runtime import bucket
 
 from .conftest import group, summaries
@@ -210,6 +211,29 @@ def test_a_slow_canary_rolls_back(canary: Any) -> None:
             function(n)
     assert "slower" in the_group.rolled_back
     assert calls["new"] < 40
+
+
+def test_the_limit_for_slow_calls_is_not_worked_out_on_every_call(
+    canary: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def old(n: int) -> int:
+        return n
+
+    def new(n: int) -> int:
+        return n + 0
+
+    run, the_group, _ = canary(old, new)
+    sizes: list[int] = []
+
+    def counting(values: Any) -> list[float]:
+        sizes.append(len(values))
+        return sorted(values)
+
+    monkeypatch.setattr("probation.runtime.sorted", counting, raising=False)
+    for _ in range(2000):  # far more than the window holds
+        run._time(the_group, Version.OLD, 0.001, True)
+    assert 2000 / 64 - 1 <= len(sizes) <= 2000 / 64 + 2
+    assert the_group.slow_limit == pytest.approx(0.001 * 1.2 + 0.001)
 
 
 def test_a_canary_call_that_hangs_rolls_back(canary: Any) -> None:
