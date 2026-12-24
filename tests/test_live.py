@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 
 import probation
+from probation import live
 from probation.live import live_effects
 from probation.rules import Rules
 
@@ -36,6 +37,10 @@ class Service:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.rate = 2
+
+    def total(self) -> int:
+        with self.lock:
+            return self.rate
 
 
 SERVICE = Service()
@@ -57,8 +62,12 @@ def uses_lock() -> int:
         return 1
 
 
-def uses_service() -> int:
+def reads_service() -> int:
     return SERVICE.rate
+
+
+def calls_service() -> int:
+    return SERVICE.total()
 
 
 def uses_cached() -> int:
@@ -74,7 +83,8 @@ def uses_attribute_with_the_same_name(x: Any) -> Any:
     [
         (uses_counter, "reaches COUNTER, which is an iterator shared with live calls"),
         (uses_lock, "reaches LOCK, which is a lock shared with live calls"),
-        (uses_service, "reaches SERVICE.lock, which is a lock shared with live calls"),
+        (reads_service, None),
+        (calls_service, "reaches SERVICE.lock, which is a lock shared with live calls"),
         (uses_cached, "reaches COUNTER, which is an iterator shared with live calls"),
         (uses_attribute_with_the_same_name, None),
     ],
@@ -149,6 +159,20 @@ def test_looking_at_an_object_does_not_run_its_code(server: Any) -> None:
     assert effects([lambda: send]) is None
     connect = _socket.getaddrinfo
     assert effects([lambda: connect]) == "reaches connect, which uses _socket, which has no adapter"
+
+
+def test_exact_names() -> None:
+    lock = threading.Lock()
+    state = types.SimpleNamespace(lock=lock, rate=2)
+    look = functools.partial(
+        live._look_up, {"state": state, "service": SERVICE}, packages={"tests"}
+    )
+    assert look(["state", "rate", "real"]) == (2, "state.rate")
+    assert look(["state", "later", "x"]) == (None, "state")  # nobody has set it yet
+    assert look(["state"]) == (state, "state")
+    assert look(["service", "total"]) == (SERVICE, "service")  # a method can use all of it
+    assert look(["service", "unknown"]) == (SERVICE, "service")
+    assert look(["nothing", "x"]) == (None, "nothing")
 
 
 LATE: Any = None

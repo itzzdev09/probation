@@ -10,6 +10,8 @@ for its `__class__`. A lazy proxy answers that by running the application's own 
 from __future__ import annotations
 
 import asyncio
+import collections
+import contextlib
 import dis
 import functools
 import io
@@ -17,7 +19,7 @@ import queue
 import sys
 import threading
 import types
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextvars import ContextVar
 from typing import Any
 
@@ -40,6 +42,8 @@ _SAFE_C = frozenset(
 )  # fmt: skip
 _CODE = (types.FunctionType, types.BuiltinFunctionType)
 _LEAVES = frozenset({type(None), bool, int, float, complex, str, bytes})
+# Library classes that applications keep their own objects in, and how to list those.
+namespaces: dict[type, Callable[[Any], Mapping[str, Any]]] = {types.SimpleNamespace: vars}
 _MAX_DEPTH = 4
 _MAX_OBJECTS = 5000
 
@@ -51,32 +55,44 @@ def global_names(code: types.CodeType) -> tuple[tuple[str, ...], ...]:
     for part in nested_codes(code):
         path: tuple[str, ...] = ()
         for step in dis.get_instructions(part):
-            if step.opname in ("LOAD_GLOBAL", "LOAD_NAME"):
-                path = (step.argval,)
-            elif step.opname == "LOAD_ATTR" and path:
+            if step.opname == "LOAD_ATTR" and path:
                 path = (*path, step.argval)
             else:
-                path = ()
-            if path:
                 found.add(path)
-    return tuple(sorted(found))
+                path = (step.argval,) if step.opname in ("LOAD_GLOBAL", "LOAD_NAME") else ()
+    return tuple(sorted(found - {()}))
 
 
-def _look_up(space: dict[str, Any], path: tuple[str, ...], packages: set[str]) -> tuple[Any, str]:
-    """The object behind a dotted name, looking through the application's own modules."""
-    value: Any = space.get(path[0])
-    name = path[0]
-    for attribute in path[1:]:
-        if not _is(value, types.ModuleType) or not _is_own(value.__name__, packages):
+def _look_up(space: dict[str, Any], path: Iterable[str], packages: set[str]) -> tuple[Any, str]:
+    """The object behind a dotted name.
+
+    Attributes that an object simply holds are followed. A method or a property may use the
+    whole object, so there the path ends with the object.
+    """
+    first, *rest = path
+    value: Any = space.get(first)
+    name = first
+    for attribute in rest:
+        is_module = _is(value, types.ModuleType)
+        if is_module and not _is_own(value.__name__, packages):
             break
-        value, name = vars(value).get(attribute), f"{name}.{attribute}"
+        held = _attributes(value)
+        if attribute not in held:
+            if type(value) in namespaces:
+                return None, name  # nobody has set it yet
+            break
+        if hasattr(type(held[attribute]), "__get__") and not is_module:
+            break
+        value, name = held[attribute], f"{name}.{attribute}"
     return value, name
 
 
-def _named(name: str) -> Any:
-    """The current value of `package.module:name`."""
-    module, _, attribute = name.partition(":")
-    return vars(sys.modules[module]).get(attribute) if module in sys.modules else None
+def _named(place: str, packages: set[str]) -> tuple[Any, str]:
+    """The object at `package.module:service.rate`, or as far as the path leads."""
+    module, _, path = place.partition(":")
+    space = vars(sys.modules[module]) if module in sys.modules else {}
+    value, name = _look_up(space, path.split("."), packages)
+    return value, f"{module}.{name}"
 
 
 def _is_own(module: str | None, packages: set[str]) -> bool:
@@ -87,16 +103,19 @@ def _is(value: Any, kinds: Any) -> bool:
     return issubclass(type(value), kinds)
 
 
-def _attributes(value: Any) -> dict[str, Any]:
-    """An object's own attributes, without calling its `__getattr__`."""
-    found: dict[str, Any] = {}
-    for name in ("__dict__", *slot_names(type(value))):
-        try:
-            held = object.__getattribute__(value, name)
-        except AttributeError:
-            continue  # has none, or it isn't set yet
-        found |= held if name == "__dict__" else {name: held}
-    return found
+def _attributes(value: Any) -> Mapping[str, Any]:
+    """What an object holds, without calling its `__getattr__`."""
+    if type(value) in namespaces:
+        return namespaces[type(value)](value)
+    slots: dict[str, Any] = {}
+    for name in slot_names(type(value)):
+        with contextlib.suppress(AttributeError):  # not set yet
+            slots[name] = object.__getattribute__(value, name)
+    try:
+        held: Mapping[str, Any] = object.__getattribute__(value, "__dict__")
+    except AttributeError:
+        return slots
+    return {**held, **slots} if slots else held
 
 
 def _captured(function: types.FunctionType) -> Iterator[tuple[str, Any]]:
@@ -122,7 +141,7 @@ def _inside(value: Any, packages: set[str]) -> Iterator[tuple[str, Any]]:
     """What can be reached through an object, with a suffix for its name."""
     if _is(value, dict):
         yield from (("", v) for v in list(dict.values(value))[:50])
-    elif _is(value, (list, tuple, set, frozenset)):
+    elif _is(value, (list, tuple, set, frozenset, collections.deque)):
         yield from (("", v) for v in list(value)[:50])
     elif _is(value, functools.partial):
         yield from (("", v) for v in (value.func, value.args, value.keywords))
@@ -135,8 +154,8 @@ def _inside(value: Any, packages: set[str]) -> Iterator[tuple[str, Any]]:
             for name, held in list(vars(value).items()):
                 if not name.startswith("__") and not callable(held):
                     yield f".{name}", held
-    elif _is(value, types.SimpleNamespace) or _is_own(type(value).__module__, packages):
-        yield from ((f".{name}", held) for name, held in _attributes(value).items())
+    elif type(value) in namespaces or _is_own(type(value).__module__, packages):
+        yield from ((f".{name}", held) for name, held in list(_attributes(value).items()))
     else:
         yield "", _attributes(value).get("__wrapped__")
 
@@ -181,11 +200,12 @@ def live_effects(
     """Why these functions can't be shadowed, judging by what they can reach. None if they can.
 
     `names` are module-level objects that the plan says they may use, such as
-    `app.state:producer`. This runs before every shadow run, because applications also create
+    `app.main:service.rate`. This runs before every shadow run, because applications also create
     clients and locks at startup or on first use. It usually takes less than 0.1 ms.
     """
     roots = tuple(functions)
-    todo = [(_named(name), f"may use {name.replace(':', '.')}", 0) for name in names]
+    named = (_named(place, packages) for place in names)
+    todo = [(value, f"may use {name}", 0) for value, name in named]
     if owner is not None:
         todo.append((owner, f"reaches {owner.__name__}", 0))
     todo += [(function, f"reaches {function.__qualname__}", 0) for function in roots]

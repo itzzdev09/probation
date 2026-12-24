@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import builtins
 import fnmatch
 import functools
 import tomllib
@@ -66,7 +65,7 @@ class Change:
     reasons: list[str] = field(default_factory=list)  # why it can't go on probation
     group: str = ""
     lines: int = 0  # changed statements that need proof
-    uses: list[str] = field(default_factory=list)  # module-level objects it may reach
+    uses: list[str] = field(default_factory=list)  # module-level objects, see `App.locate`
 
     @property
     def supported(self) -> bool:
@@ -236,7 +235,7 @@ def _finish(plan: Plan, after: Mapping[str, Module], config: Config) -> None:
             **app.reachable(both[change.id], both, guess=False),
             **app.reachable(both[change.id], both),
         }
-        change.uses = _uses(app, everything.values())
+        change.uses = sorted(set().union(*(refs.uses for refs in everything.values())))
         calls = functools.partial(_calls, app, both, change.id)
         change.reasons += _effects(change.id, everything, app, rules, calls)
         for other in sorted(skipped & everything.keys()):
@@ -258,6 +257,7 @@ def _union(a: Refs, b: Refs) -> Refs:
     return Refs(
         a.functions | b.functions, a.values | b.values, a.external | b.external,
         a.methods | b.methods, a.own_methods | b.own_methods, a.effects | b.effects,
+        a.uses | b.uses,
     )  # fmt: skip
 
 
@@ -370,18 +370,6 @@ def _effects(
         if problem:
             return [problem if name == fid else f"{calls(name)}, which {problem}"]
     return []
-
-
-def _uses(app: App, refs: Iterable[Refs]) -> list[str]:
-    """Module-level objects that exist only at run time, so that the runtime can look at them."""
-    found = set()
-    for module, name in {value for one in refs for value in one.values}:
-        thing = app.lookup(module, name.partition(".")[0])
-        if thing is None and not hasattr(builtins, name):
-            found.add(f"{module}:{name}")  # perhaps some function creates it: `global name`
-        elif thing is not None and thing.kind in ("value", "class"):
-            found.add(f"{thing.module}:{thing.name}")
-    return sorted(found)
 
 
 def _calls(app: App, both: Mapping[str, Refs], fid: str, goal: str) -> str:

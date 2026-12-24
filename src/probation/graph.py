@@ -9,6 +9,7 @@ guess say "may call". The runtime links groups when it sees an edge that was sti
 from __future__ import annotations
 
 import ast
+import builtins
 from collections import deque
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
@@ -39,6 +40,7 @@ class Refs:
     methods: set[str] = field(default_factory=set)  # called, but on an unknown object
     own_methods: set[str] = field(default_factory=set)  # self.x(...) that exists nowhere
     effects: set[str] = field(default_factory=set)
+    uses: set[str] = field(default_factory=set)  # "app.main:service.rate", see `App.locate`
     mutates_self: bool = False
 
 
@@ -172,6 +174,24 @@ class App:
         if self._module(f"{module}.{name}").kind == "module":
             return Thing("module", f"{module}.{name}")
         return None
+
+    def locate(self, module: str, thing: Thing | None, path: list[str]) -> str | None:
+        """Where the runtime finds a module-level object that code in `module` names.
+
+        `thing` is what the first part of the path refers to. The path goes on after the
+        object: only the runtime knows how far the attributes lead. None for functions and
+        libraries, which are judged by their source and their name.
+        """
+        name, *rest = path
+        while thing is not None and thing.kind == "module" and rest:
+            module = thing.module
+            name, *rest = rest
+            thing = self.lookup(module, name)
+        if thing is None:  # perhaps another function creates it
+            return None if hasattr(builtins, name) else f"{module}:{'.'.join([name, *rest])}"
+        if thing.kind not in ("value", "class"):
+            return None
+        return f"{thing.module}:{'.'.join([thing.name, *rest])}"
 
     def follow(self, target: Thing, depth: int = 0) -> Thing | None:
         if target.kind != "import":
@@ -542,9 +562,14 @@ class _Reader:
 
     def reference(self, node: ast.Name | ast.Attribute, *, called: bool) -> Thing | None:
         root: ast.AST = node
+        path: list[str] = []
         while isinstance(root, ast.Attribute):
+            path.insert(0, root.attr)
             root = root.value
         if isinstance(root, ast.Name):
+            if root.id in self.imports or root.id not in self.local:
+                place = self.app.locate(self.module, self.resolve(root), [root.id, *path])
+                self.refs.uses |= {place} if place else set()
             if root.id not in self.local and root.id not in self.imports:
                 self.refs.values.add((self.module, root.id))
         else:
