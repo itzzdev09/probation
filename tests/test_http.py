@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-import threading
-from collections.abc import Callable, Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -16,44 +14,6 @@ import probation
 from .conftest import group, summaries
 
 httpx = pytest.importorskip("httpx")
-
-
-class Handler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"  # connections stay open between requests
-
-    def _answer(self) -> None:
-        length = int(self.headers.get("content-length", 0))
-        body = self.rfile.read(length).decode()
-        seen: list[tuple[str, str, str]] = self.server.seen  # type: ignore[attr-defined]
-        seen.append((self.command, self.path, body))
-        reply = json.dumps({"path": self.path, "number": len(seen)}).encode()
-        self.send_response(200)
-        self.send_header("content-type", "application/json")
-        self.send_header("content-length", str(len(reply)))
-        self.end_headers()
-        self.wfile.write(reply)
-
-    do_GET = do_POST = do_PUT = _answer
-
-    def log_message(self, *args: Any) -> None:
-        pass
-
-
-@pytest.fixture
-def server() -> Iterator[Any]:
-    one = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    one.seen = []  # type: ignore[attr-defined]
-    one.url = f"http://127.0.0.1:{one.server_port}"  # type: ignore[attr-defined]
-    threading.Thread(target=one.serve_forever, args=(0.01,), daemon=True).start()
-    yield one
-    one.shutdown()
-    one.server_close()
-
-
-@pytest.fixture
-def client(server: Any) -> Iterator[Any]:
-    with httpx.Client(base_url=server.url, verify=False) as one:
-        yield one
 
 
 def compared(run: Any, name: str = "new") -> tuple[int, int, int]:

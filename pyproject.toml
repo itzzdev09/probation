@@ -25,7 +25,7 @@ httpx = ["httpx>=0.27"]
 postgres = ["psycopg>=3.2", "psycopg-pool>=3.2"]
 fastapi = ["fastapi>=0.110"]
 dev = [
-  "pytest>=8", "ruff>=0.6", "mypy>=1.11", "httpx>=0.27", "fastapi>=0.110",
+  "pytest>=8", "pytest-xdist>=3", "ruff>=0.6", "mypy>=1.11", "httpx>=0.27", "fastapi>=0.110",
   "uvicorn>=0.30", "psycopg[binary]>=3.2", "psycopg-pool>=3.2",
 ]
 
@@ -51,6 +51,9 @@ extend-exclude = ["eval/service"]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
 ignore = ["SIM105", "SIM905", "RUF001", "RUF002", "RUF003", "B010", "B009"]
 
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["RUF059"]  # unused parts of unpacked fixtures
+
 [tool.mypy]
 python_version = "3.12"
 strict = true
@@ -58,5 +61,5 @@ packages = ["probation"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["httpx.*", "psycopg.*", "psycopg_pool.*"]
+module = ["httpx.*", "psycopg.*", "psycopg_pool.*", "starlette.*"]
 ignore_missing_imports = true

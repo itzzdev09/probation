@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
 import sys
 import textwrap
+import threading
 from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +43,47 @@ def group(run: Any, name: str) -> Any:
 
 def summaries(run: Any) -> list[str]:
     return [c.summary for c in run.store.clusters()]
+
+
+class Handler(BaseHTTPRequestHandler):
+    """Remembers every request, so tests can check what really happened."""
+
+    protocol_version = "HTTP/1.1"  # connections stay open between requests
+
+    def _answer(self) -> None:
+        length = int(self.headers.get("content-length", 0))
+        body = self.rfile.read(length).decode()
+        seen: list[tuple[str, str, str]] = self.server.seen  # type: ignore[attr-defined]
+        seen.append((self.command, self.path, body))
+        reply = json.dumps({"path": self.path, "number": len(seen)}).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(reply)))
+        self.end_headers()
+        self.wfile.write(reply)
+
+    do_GET = do_POST = do_PUT = _answer
+
+    def log_message(self, *args: Any) -> None:
+        pass
+
+
+@pytest.fixture
+def server() -> Iterator[Any]:
+    one = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    one.seen = []  # type: ignore[attr-defined]
+    one.url = f"http://127.0.0.1:{one.server_port}"  # type: ignore[attr-defined]
+    threading.Thread(target=one.serve_forever, args=(0.01,), daemon=True).start()
+    yield one
+    one.shutdown()
+    one.server_close()
+
+
+@pytest.fixture
+def client(server: Any) -> Iterator[Any]:
+    httpx = pytest.importorskip("httpx")
+    with httpx.Client(base_url=server.url, verify=False) as one:
+        yield one
 
 
 class Project:
