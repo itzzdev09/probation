@@ -301,7 +301,8 @@ State is in SQLite (WAL mode) behind a `StateStore` protocol.
 - Some servers load the application once and then fork their workers. A fork waits until
   the store is not in use and closes the connection, because SQLite's must not be carried
   into another process. The child starts with new threads and without evidence: what the
-  parent has not reported yet, the parent will report.
+  parent has not reported yet, the parent will report. Calling `install` in each worker,
+  after the fork, also works, and avoids Python's warning about forking with threads.
 - Linked groups split users by the same key, so a user gets the new version of all of
   them or of none.
 
