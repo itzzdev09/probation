@@ -103,6 +103,7 @@ class Group:
         self.slow_limit: float | None = None
         self.alarm = RateAlarm(allowed=0.2, suspected=0.5)
         self.old_failures: set[str] = set()
+        self.running: dict[int, float] = {}  # canary calls in progress, by start time
 
 
 @dataclass(slots=True)
@@ -349,6 +350,8 @@ class Runtime:
             member.note_defaults(frame, args, kwargs)
         token = ACTIVE.set(frame)
         start = _perf_counter()
+        if version is _NEW:
+            member.group.running[id(token)] = start
         try:
             result = function(*args, **kwargs)
         except Exception as exc:
@@ -359,6 +362,8 @@ class Runtime:
         except BaseException:
             _reset(token)
             raise
+        finally:
+            member.group.running.pop(id(token), None)
         duration = _perf_counter() - start
         _reset(token)
         self._returned(member, version, job, args, kwargs, result, duration)
@@ -375,6 +380,8 @@ class Runtime:
             member.note_defaults(frame, args, kwargs)
         token = ACTIVE.set(frame)
         start = _perf_counter()
+        if version is _NEW:
+            member.group.running[id(token)] = start
         try:
             result = await function(*args, **kwargs)
         except Exception as exc:
@@ -385,6 +392,8 @@ class Runtime:
         except BaseException:  # cancelled: nothing to compare
             _reset(token)
             raise
+        finally:
+            member.group.running.pop(id(token), None)
         duration = _perf_counter() - start
         _reset(token)
         self._returned(member, version, job, args, kwargs, result, duration)
@@ -707,6 +716,7 @@ class Runtime:
             stopping = self.stopping
             flush = urgent or stopping or _monotonic() >= next_flush
             try:
+                self._watch_canaries()
                 self._watch_worker()
                 self._tick(flush=flush)
             except Exception:
@@ -853,6 +863,17 @@ class Runtime:
                 if ready and self.store.try_advance(gid, self.policy):
                     moved = True
         return moved
+
+    def _watch_canaries(self) -> None:
+        """A canary call that hangs never reports anything, so look for it."""
+        for group in self.groups.values():
+            started = min(list(group.running.values()), default=None)
+            if started is None or group.rolled_back:
+                continue
+            longest = max(list(group.baseline), default=0.0)
+            limit = max(self.policy.max_time_limit, longest * self.policy.slowdown_limit)
+            if _perf_counter() - started > limit:
+                self.roll_back(group, f"a canary call was still running after {limit:.0f} seconds")
 
     def _watch_worker(self) -> None:
         worker = self.worker
