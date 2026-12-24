@@ -1,0 +1,46 @@
+{
+  "written": "Before the first run of the evaluation. Outcomes are never edited afterwards; the report shows both columns.",
+  "outcomes": {
+    "blocked": "A difference was found while the old version served everyone. No user saw the bug.",
+    "unproven": "A changed line never ran, so the change stays in shadow. No user saw the bug.",
+    "rolled back": "The bug showed up in the canary, so a few calls were affected.",
+    "promoted": "The new version took over.",
+    "approved": "A person accepted the difference, then the new version took over."
+  },
+  "scenarios": {
+    "rounding": {"outcome": "blocked", "within_calls": 500, "because": "Exact half cents are about 1 in 100 tax amounts."},
+    "time_zone": {"outcome": "blocked", "within_calls": 1000, "because": "Only invoices issued within hours of midnight on the first differ, about 1 in 180."},
+    "pagination": {"outcome": "blocked", "within_calls": 500, "because": "A last page is exactly full about 1 time in 100."},
+    "swallowed_error": {"outcome": "blocked", "within_calls": 200, "because": "3% of cards are declined."},
+    "mutated_input": {"outcome": "blocked", "within_calls": 10, "because": "Arguments are compared after the call."},
+    "changed_default": {"outcome": "blocked", "within_calls": 600, "because": "Only open invoices at day 15 or 45 differ, under 1% of calls."},
+    "charged_twice": {"outcome": "blocked", "within_calls": 5, "because": "The second request is an extra external call. It must never reach the provider."},
+    "query_per_row": {"outcome": "blocked", "within_calls": 5, "because": "The queries differ on the first call."},
+    "zero_is_not_missing": {"outcome": "blocked", "within_calls": 100, "because": "5% of customers have an agreed discount of 0."},
+    "float_cents": {"outcome": "blocked", "within_calls": 100, "because": "Several percent of amounts have no exact float below or at their value."},
+    "new_key_per_attempt": {"outcome": "blocked", "within_calls": 5, "because": "The header differs on the first call."},
+    "wrong_day": {"outcome": "blocked", "within_calls": 10, "because": "The request differs unless the day is today or the currency is the euro."},
+    "quadratic_loop": {"outcome": "rolled back", "because": "Results are the same. Only the time differs, and time is judged in the canary."},
+    "speculative_branch": {"outcome": "unproven", "because": "No customer has a rate above 30, so the new line never runs."},
+    "unseen_currency": {"outcome": "promoted", "because": "A miss. Every line runs, and no compared call uses yen. Traffic can't prove what it doesn't contain."},
+
+    "comprehension": {"outcome": "promoted"},
+    "new_helper": {"outcome": "promoted"},
+    "sql_layout": {"outcome": "promoted"},
+    "guard_clause": {"outcome": "promoted"},
+    "async_cleanup": {"outcome": "promoted"},
+    "reused_helper": {"outcome": "promoted"},
+    "changed_pair": {"outcome": "promoted"},
+    "skipped_query": {"outcome": "approved", "because": "A false alarm we accept. Results are the same, but a query that is no longer made counts as a difference until a person says it's fine."},
+
+    "higher_fee": {"outcome": "approved"},
+    "new_field": {"outcome": "approved"},
+    "kinder_message": {"outcome": "approved"}
+  },
+  "mutants": {
+    "caught": "At least 90% of the mutants that behave differently under test traffic are not promoted.",
+    "false_alarms": "At most 5% of the mutants that behave the same are reported as different."
+  },
+  "rollback": "Every worker is back on the old version within 100 ms at the median and 250 ms at worst. Workers look for changes every 50 ms.",
+  "latency": "Under 5 microseconds of added median latency on unsampled calls."
+}

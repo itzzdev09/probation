@@ -53,6 +53,7 @@ ignore = ["SIM105", "SIM905", "RUF001", "RUF002", "RUF003", "B010", "B009"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["RUF059"]  # unused parts of unpacked fixtures
+"eval/scenarios.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"
