@@ -3,7 +3,7 @@
 A snapshot is a deep copy with three differences from `copy.deepcopy`: it gives up
 above a size limit, it replaces locks with fresh ones, and adapters can say how to
 copy a live handle such as a database connection. Anything it can't copy raises
-`SnapshotError`, and the call is then inconclusive.
+`SnapshotError`, and the call is then inconclusive. Copying never has side effects.
 """
 
 from __future__ import annotations
@@ -19,11 +19,13 @@ import uuid
 import zoneinfo
 from collections import OrderedDict, defaultdict, deque
 from collections.abc import Callable
+from contextlib import suppress
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import PurePath
 from typing import Any
 
+from .context import inspecting
 from .errors import SnapshotError
 
 DEFAULT_LIMIT = 50_000
@@ -53,7 +55,8 @@ def register_snapshot(kind: type, copier: Callable[[Any], Any]) -> None:
 def snapshot[T](value: T, limit: int = DEFAULT_LIMIT) -> T:
     """Copy `value`, or raise `SnapshotError`. Aliases inside it stay aliases."""
     try:
-        result: T = _Copier(limit).copy(value)
+        with inspecting(SnapshotError):
+            result: T = _Copier(limit).copy(value)
         return result
     except SnapshotError:
         raise
@@ -88,6 +91,8 @@ class _Copier:
                 return self.keep(x, _copiers[base](x))
         if _is_plain(cls):
             return self.plain(x)
+        if isinstance(x, BaseException) and not _copies_itself(cls):
+            return self.exception(x)
         # memo is keyed by id, exactly as deepcopy expects, so aliases carry over.
         return copy.deepcopy(x, self.memo)
 
@@ -98,20 +103,40 @@ class _Copier:
         return y
 
     def plain(self, x: Any) -> Any:
-        state = getattr(x, "__dict__", None)
-        names = slot_names(type(x))
-        if not state and not names:
+        if not getattr(x, "__dict__", None) and not slot_names(type(x)):
             return x  # nothing to copy; likely a sentinel compared with `is`
-        y = self.keep(x, object.__new__(type(x)))
+        return self.attributes(x, self.keep(x, object.__new__(type(x))))
+
+    def attributes(self, x: Any, y: Any) -> Any:
+        state = getattr(x, "__dict__", None)
         if state:
             target = y.__dict__
             for name, value in list(state.items()):
                 self.left -= 1
                 target[name] = self.copy(value)
-        for name in names:
+        for name in slot_names(type(x)):
             if hasattr(x, name):
                 object.__setattr__(y, name, self.copy(getattr(x, name)))
         return y
+
+    def exception(self, x: BaseException) -> Any:
+        """Rebuild an exception without calling its class, as `copy.deepcopy` would.
+
+        That would run the application's `__init__` once more, and `__init__` may be the
+        very function on trial.
+        """
+        cls = type(x)
+        if any(_adds_c_fields(base) for base in cls.__mro__ if base.__flags__ & _HEAP_TYPE):
+            raise SnapshotError(f"can't copy {cls.__name__}: it has fields that Python can't see")
+        base: Any = _built_in_base(cls)
+        args = self.copy(x.args)
+        y = base.__new__(cls, *args)
+        base.__init__(y, *args)
+        self.keep(x, y)
+        for name, value in exception_fields(x).items():
+            with suppress(AttributeError, TypeError):  # read-only, so __new__ has set it
+                getattr(base, name).__set__(y, self.copy(value))
+        return self.attributes(x, y)
 
     def items(self, x: Any) -> int:
         self.left -= len(x)
@@ -186,7 +211,34 @@ _BUILTIN: dict[type, Callable[[_Copier, Any], Any]] = {
 
 _HOOKS = ("__deepcopy__", "__reduce__", "__reduce_ex__", "__getstate__", "__getnewargs_ex__",
           "__getnewargs__", "__copy__")  # fmt: skip
+_HEAP_TYPE = 1 << 9  # a flag of every class that is not built into the interpreter
 _plain_cache: dict[type, bool] = {}
+
+
+def _copies_itself(cls: type) -> bool:
+    return any(
+        isinstance(vars(base).get(hook), types.FunctionType)
+        for base in cls.__mro__
+        for hook in (*_HOOKS, "__setstate__")
+    )
+
+
+def _built_in_base(cls: type) -> type:
+    return next(base for base in cls.__mro__ if not base.__flags__ & _HEAP_TYPE)
+
+
+def exception_fields(x: BaseException) -> dict[str, Any]:
+    """What the C part of an exception holds besides `args`, such as `OSError.filename`."""
+    found = {}
+    for base in _built_in_base(type(x)).__mro__:
+        for name, member in vars(base).items():
+            # `obj` is whatever lacked the attribute, not something the exception says.
+            if name.startswith("_") or name in ("args", "obj"):
+                continue
+            if isinstance(member, types.MemberDescriptorType | types.GetSetDescriptorType):
+                with suppress(AttributeError):  # never set
+                    found[name] = member.__get__(x)
+    return found
 
 
 def _is_plain(cls: type) -> bool:
@@ -226,14 +278,14 @@ def has_hidden_state(cls: type) -> bool:
     """
     known = _hidden_cache.get(cls)
     if known is None:
-        known = False
-        for base in cls.__mro__:
-            if base is object or base.__base__ is None:
-                continue
-            slots = base.__dict__.get("__slots__", ())
-            count = 1 if isinstance(slots, str) else len(tuple(slots))
-            extra = base.__basicsize__ - base.__base__.__basicsize__
-            if extra > 8 * count or base.__itemsize__ != base.__base__.__itemsize__:
-                known = True
-        _hidden_cache[cls] = known
+        known = _hidden_cache[cls] = any(_adds_c_fields(base) for base in cls.__mro__)
     return known
+
+
+def _adds_c_fields(cls: type) -> bool:
+    if cls.__base__ is None:
+        return False
+    slots = cls.__dict__.get("__slots__", ())
+    count = 1 if isinstance(slots, str) else len(tuple(slots))
+    extra = cls.__basicsize__ - cls.__base__.__basicsize__
+    return extra > 8 * count or cls.__itemsize__ != cls.__base__.__itemsize__

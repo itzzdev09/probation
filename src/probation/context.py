@@ -6,12 +6,15 @@ nested changed function and every effect adapter reads it.
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from enum import IntEnum
 from time import monotonic
 from typing import TYPE_CHECKING
+
+from .errors import ProbationError, ShadowAbort, UncontrolledEffect
 
 if TYPE_CHECKING:
     from .effects.tape import Replay, Tape
@@ -106,6 +109,37 @@ def bypass() -> Iterator[None]:
         yield
     finally:
         BYPASS.reset(token)
+
+
+@functools.cache
+def _inspection() -> Frame:
+    from .effects.tape import Replay, Tape  # it copies values, so it needs this module first
+
+    return Frame(Version.OLD, "", Mode.REPLAY, replay=Replay(Tape(0)))
+
+
+@contextmanager
+def inspecting(error: type[ProbationError]) -> Iterator[None]:
+    """For copying, comparing and printing values, which can run the application's own code.
+
+    A `__deepcopy__` or `__eq__` that runs only because of us is not traffic: it must not
+    count as evidence or start a trial of its own, so it gets the old version. And it must
+    not have side effects. If it tries, we raise `error`.
+    """
+    token = ACTIVE.set(_inspection())
+    skip = BYPASS.set(False)
+    try:
+        yield
+    except ShadowAbort as exc:
+        what = str(exc) if isinstance(exc, UncontrolledEffect) else "an external call"
+        raise error(f"the value's own code has a side effect: {what}") from None
+    finally:
+        BYPASS.reset(skip)
+        ACTIVE.reset(token)
+
+
+def after_fork() -> None:
+    _inspection.cache_clear()  # another thread may have held its lock
 
 
 @contextmanager

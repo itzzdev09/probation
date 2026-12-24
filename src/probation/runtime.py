@@ -23,7 +23,7 @@ from time import monotonic, perf_counter
 from typing import Any
 
 from . import effects, versions
-from .context import ACTIVE, STICKY, Frame, Mode, Version
+from .context import ACTIVE, STICKY, Frame, Mode, Version, after_fork, inspecting
 from .describe import Describer, Failure, Finding, Outcome, cluster_id, findings, measure
 from .effects.ambient import real_time_ns
 from .effects.tape import Replay, Tape
@@ -174,6 +174,7 @@ class Runtime:
             self.jobs = queue.Queue(maxsize=self.policy.queue_size)
             self.wake = threading.Event()
             self.tick_lock = threading.Lock()
+            after_fork()
             for group in self.groups.values():
                 group.lock = threading.Lock()
             self._start_threads()
@@ -568,13 +569,14 @@ class Runtime:
 
     def _mismatch(self, job: Job, found: list[Finding], lines: set[tuple[str, int, int]]) -> None:
         group, member = job.member.group, job.member
-        signature = self.describer.signature(found)
-        cid = cluster_id(group.id, member.id, signature)
-        arguments = self._inputs(member, *job.before)
-        hit = ClusterHit(
-            cid, member.id, "; ".join(signature), self.describer.example(found, arguments),
-            measure(arguments),
-        )  # fmt: skip
+        with inspecting(Incomparable):
+            signature = self.describer.signature(found)
+            cid = cluster_id(group.id, member.id, signature)
+            arguments = self._inputs(member, *job.before)
+            hit = ClusterHit(
+                cid, member.id, "; ".join(signature), self.describer.example(found, arguments),
+                measure(arguments),
+            )  # fmt: skip
         approved = group.row is not None and cid in group.row.approved
         with group.lock:
             known = group.evidence.clusters.get(cid)

@@ -12,6 +12,7 @@ import datetime as dt
 import hashlib
 import hmac
 import re
+import types
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -19,7 +20,10 @@ from fractions import Fraction
 from typing import Any
 
 from .compare import Diff, Path, compare, viewed
+from .context import inspecting
 from .effects.tape import EffectDiff
+from .errors import ShadowAbort, SnapshotError
+from .snapshot import exception_fields
 
 _MAX_FINDINGS = 5
 _MAX_ITEMS = 8
@@ -38,7 +42,10 @@ class Failure:
         details: Any = viewed(exc)
         if details is exc:
             state = {k: v for k, v in vars(exc).items() if not k.startswith("_")}
-            custom = state and type(exc).__init__ is not Exception.__init__
+            for name, value in exception_fields(exc).items():
+                if value is not None and all(value is not arg for arg in exc.args):
+                    state[name] = value  # OSError.filename, for one, is not among its args
+            custom = state and isinstance(type(exc).__init__, types.FunctionType)
             # A custom exception's args only show how it was called: E(404) or E(status=404).
             details = (_message(exc) if custom else exc.args, state) if state else exc.args
         return cls(f"{type(exc).__module__}.{type(exc).__qualname__}", details)
@@ -46,7 +53,8 @@ class Failure:
 
 def _message(exc: BaseException) -> Any:
     try:
-        return str(exc)
+        with inspecting(SnapshotError):
+            return str(exc)
     except Exception:
         return exc.args
 
@@ -287,7 +295,10 @@ class Describer:
 
     def render(self, x: Any, depth: int = 2) -> str:
         if self.full:
-            text = repr(x)
+            try:
+                text = repr(x)
+            except (Exception, ShadowAbort):  # the application's code
+                text = f"{_type(x)}, whose repr fails"
             return text if len(text) <= 300 else text[:297] + "..."
         if x is None or isinstance(x, bool):
             return repr(x)

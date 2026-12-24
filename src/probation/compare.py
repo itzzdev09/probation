@@ -17,8 +17,9 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from .context import inspecting
 from .errors import Incomparable
-from .snapshot import has_hidden_state, slot_names
+from .snapshot import exception_fields, has_hidden_state, slot_names
 
 MAX_DIFFS = 20
 MAX_NODES = 200_000
@@ -55,9 +56,14 @@ def compare(old: Any, new: Any, path: Path = (), *, tolerance: float = 0.0) -> l
     """Return the differences, empty if the values are the same."""
     comparison = _Comparison(tolerance)
     try:
-        comparison.walk(old, new, path)
+        with inspecting(Incomparable):
+            comparison.walk(old, new, path)
+    except Incomparable:
+        raise
     except RecursionError:
         raise Incomparable("value is nested too deeply to compare") from None
+    except Exception as exc:  # from the application's own __eq__, for example
+        raise Incomparable(f"comparing the values raised {type(exc).__name__}") from exc
     return comparison.diffs
 
 
@@ -122,7 +128,12 @@ class _Comparison:
         elif isinstance(old, set | frozenset):
             self.sets(old, new, path)
         elif isinstance(old, BaseException):
+            before = len(self.diffs)
             self.walk(old.args, new.args, (*path, ("attr", "args")))
+            if len(self.diffs) == before:  # otherwise most fields would repeat the difference
+                a, b = exception_fields(old), exception_fields(new)
+                for name in a | b:
+                    self.attribute(a.get(name, _MISSING), b.get(name, _MISSING), name, path)
             self.state(old, new, path, skip=("__notes__",))
         else:
             self.object(old, new, path)
