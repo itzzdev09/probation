@@ -240,15 +240,28 @@ def changed_lines(old: FunctionNode, new: FunctionNode) -> tuple[set[Span], set[
 
     Statements are compared, not text, so reformatting a statement changes nothing.
     Compound statements are compared by their header; their bodies are separate.
+    A statement that moved into another block is changed, with everything in it.
     """
-    a, b = list(_statements(old)), list(_statements(new))
-    matcher = difflib.SequenceMatcher(None, [k for k, _ in a], [k for k, _ in b], autojunk=False)
-    removed: set[Span] = set()
-    added: set[Span] = set()
-    for op, i1, i2, j1, j2 in matcher.get_opcodes():
-        if op != "equal":
-            removed.update(_span(node) for _, node in a[i1:i2])
-            added.update(_span(node) for _, node in b[j1:j2])
+    a, b = _statements(old), _statements(new)
+    matcher = difflib.SequenceMatcher(
+        None, [s.text for s in a], [s.text for s in b], autojunk=False
+    )
+    same = {
+        block.a + n: block.b + n
+        for block in matcher.get_matching_blocks()
+        for n in range(block.size)
+    }
+    matched = set(same.values())
+    moved: set[int] = set()
+    for i, j in sorted(same.items()):
+        above, below = a[i].parent, b[j].parent
+        if above not in same and below not in matched:
+            continue  # there is nothing above, or only that line was edited
+        if same.get(above) != below or above in moved:
+            moved.add(i)
+    matched -= {same.pop(i) for i in moved}
+    removed = {_span(s.node) for i, s in enumerate(a) if i not in same}
+    added = {_span(s.node) for j, s in enumerate(b) if j not in matched}
     return removed, added
 
 
@@ -279,44 +292,36 @@ def default_texts(function: FunctionNode) -> dict[str, str]:
     return {name: ast.dump(value) for name, value in pairs}
 
 
-def _statements(function: FunctionNode) -> Iterator[tuple[str, ast.stmt]]:
-    stripped = function.body
-    if (
-        stripped
-        and isinstance(stripped[0], ast.Expr)
-        and isinstance(stripped[0].value, ast.Constant)
-        and isinstance(stripped[0].value.value, str)
-    ):
-        stripped = stripped[1:]
-    yield from _flatten(stripped, 0)
+@dataclass(frozen=True, slots=True)
+class _Statement:
+    text: str  # what it does, and which kinds of blocks it is in
+    node: ast.stmt
+    parent: int  # position of the statement that holds it, or -1
 
 
-def _flatten(body: Iterable[ast.stmt], depth: int) -> Iterator[tuple[str, ast.stmt]]:
-    for node in body:
-        header = copy.copy(node)
-        inner: list[list[ast.stmt]] = []
-        for part in ("body", "orelse", "finalbody"):
-            block = getattr(node, part, None)
-            if isinstance(block, list) and not isinstance(node, ast.Match):
-                inner.append(block)
-                setattr(header, part, [])
-        handlers = getattr(node, "handlers", [])
-        if handlers:
-            header.handlers = []  # type: ignore[attr-defined]
-        cases = node.cases if isinstance(node, ast.Match) else []
-        if cases:
-            header.cases = []  # type: ignore[attr-defined]
-        yield f"{depth} {ast.dump(header)}", node
-        for block in inner:
-            yield from _flatten(block, depth + 1)
-        for handler in handlers:
-            kind = ast.dump(handler.type) if handler.type else ""
-            yield f"{depth} except {kind} {handler.name}", handler
-            yield from _flatten(handler.body, depth + 1)
-        for case in cases:
-            guard = ast.dump(case.guard) if case.guard else ""
-            yield f"{depth} case {ast.dump(case.pattern)} {guard}", case.body[0]
-            yield from _flatten(case.body, depth + 1)
+def _statements(function: FunctionNode) -> list[_Statement]:
+    """Every statement of a function, in the order of the source."""
+    found: list[_Statement] = []
+
+    def add(body: list[ast.stmt], where: str, parent: int) -> None:
+        for node in body:
+            here = len(found)
+            found.append(_Statement(f"{where} {ast.dump(_header(node))}", node, parent))
+            for part, block in inner_blocks(node):
+                if part not in ("handler", "case"):
+                    add(block, f"{where}/{part}", here)
+            for handler in getattr(node, "handlers", ()):
+                kind = ast.dump(handler.type) if handler.type else ""
+                found.append(_Statement(f"{where} except {kind} {handler.name}", handler, here))
+                add(handler.body, f"{where}/handler", len(found) - 1)
+            for case in getattr(node, "cases", ()):
+                guard = ast.dump(case.guard) if case.guard else ""
+                text = f"{where} case {ast.dump(case.pattern)} {guard}"
+                found.append(_Statement(text, case.body[0], here))
+                add(case.body, f"{where}/case", len(found) - 1)
+
+    add(function.body[1:] if _is_text(function.body[0]) else function.body, "", -1)
+    return found
 
 
 def executable_lines(code: types.CodeType) -> set[int]:

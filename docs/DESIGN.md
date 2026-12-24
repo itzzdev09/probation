@@ -263,9 +263,10 @@ says nothing about inputs that never occurred. That is what the second rule is f
 a private copy of the code, so normal calls pay nothing. A line counts only if the
 run that executed it matched. Lines *removed* from the old version count too:
 deleting `if amount < 0: raise` leaves no new line to cover, so the plan requires
-the old line to have run in a compared call. A changed default value is treated like
-a line that runs when a caller leaves the argument out. Anything left is listed as
-unproven and blocks promotion.
+the old line to have run in a compared call. So do statements that *moved* into another
+block, for example from `else` into the `if`: the text of the line is the same, but when it
+runs is not. A changed default value is treated like a line that runs when a caller leaves
+the argument out. Anything left is listed as unproven and blocks promotion.
 
 ### 3.7 Safe failure
 
@@ -409,6 +410,9 @@ real service.
 - **A cache below the function.** If a shadow run calls an `lru_cache` function that isn't
   itself on trial, its result stays in the live cache. It was computed from replayed
   answers, so it is what a live call would have stored, but it is stored earlier.
+- **Lines are proven, not cases.** If `due <= 0` becomes `due < 0`, the line with the
+  condition must run, but nobody checks that some call had `due == 0`. The two mistakes that
+  slip through in the [evaluation](EVALUATION.md) are of this kind.
 - **Order of dictionary keys.** `{"a": 1, "b": 2}` and `{"b": 2, "a": 1}` count as equal. If a
   service signs or hashes its JSON, that difference matters and isn't seen.
 - **Approval is coarse.** It covers every later difference of the same kind at the same

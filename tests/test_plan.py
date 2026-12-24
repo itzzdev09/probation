@@ -9,7 +9,7 @@ import pytest
 
 from probation.errors import ProbationError
 from probation.loader import fingerprint
-from probation.source import parse_module
+from probation.source import changed_lines, parse_module
 
 from .conftest import Project
 
@@ -342,6 +342,29 @@ def test_statements_outside_functions_are_named(project: Project) -> None:
         other=code.replace("Old", "New").replace("import logging", imports),
     )
     assert project.plan().values == ["app:<module>"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "count"),
+    [
+        ("if x: a()\nelse: b()", "if x:\n a()\n b()", 2),
+        ("for i in x: a()\nelse: b()", "for i in x:\n a()\n b()", 2),
+        ("try: a()\nexcept E: b()\nelse: c()", "try: a()\nexcept E: b()\nfinally: c()", 2),
+        ("if x: return 1\nelse: return 2", "if x: return 2\nelse: return 1", 4),
+        ("match x:\n case 1: a()\n case 2: b()", "match x:\n case 1:\n  a()\n  b()", 2),
+        ("if x: a()\nif y: b()", "if x:\n a()\n b()", 2),
+        ("if x: a()\nif y:\n if z:\n  b()", "if x:\n a()\n if z:\n  b()", 5),
+        ("if x:\n a()\n b()", "if not x:\n a()\n b()", 2),
+        ("if x: a()\nelse: b()", "if x:\n  a()  # one\nelse:\n  b()", 0),
+    ],
+)
+def test_moving_a_statement_to_another_block_is_a_change(old: str, new: str, count: int) -> None:
+    def parsed(body: str) -> Any:
+        text = "def f(x):\n" + "".join(f"    {line}\n" for line in body.splitlines())
+        return parse_module("m", "m.py", text).functions["f"].node
+
+    removed, added = changed_lines(parsed(old), parsed(new))
+    assert len(removed) + len(added) == count
 
 
 @pytest.mark.parametrize(
