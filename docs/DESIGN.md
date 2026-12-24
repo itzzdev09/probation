@@ -14,7 +14,7 @@ Checked in December 2026.
 
 | Tool | Level | Live traffic | Stops side effects | Decides by itself |
 |---|---|---|---|---|
-| [GitHub Scientist](https://github.com/github/scientist) (Ruby) | code block | yes | no: its README says to use it for reads | no |
+| [GitHub Scientist](https://github.com/github/scientist) (Ruby) | code block | yes | no: "only safe for wrapping methods that aren't changing data" | no |
 | [laboratory](https://github.com/joealcorn/laboratory) (Python port) | function | yes, inline | no | no |
 | [Diffy](https://github.com/opendiffy/diffy) | HTTP service | yes, via proxy | no: needs a separate deployment | verdict only |
 | [ShadowDiff](https://github.com/vishalrajofficial/ShadowDiff) | HTTP service | yes, via Envoy | rolls back SQL in a savepoint | no |
@@ -109,8 +109,9 @@ hooks. So there are several layers:
    UUID calls. Everything else that writes is refused: an audit hook, plus patches
    on socket methods, asyncio transports, `os.write`, queues and thread starts.
 4. **Run time, kernel (Linux).** Shadow threads install a seccomp filter that
-   denies the system calls that send data, write files or start processes. It
-   applies only to that thread and its children and can't be undone.
+   denies the system calls that send data, open files for writing, write to files
+   or start processes. It applies only to that thread and its children and can't
+   be undone.
 
 A refused effect raises a `BaseException`, so `except Exception` can't hide it,
 and it also marks the run. The run is then inconclusive even if something
@@ -122,8 +123,24 @@ is why layers 1–3 refuse first.
 
 **What counts as the same.** Writes must match in order. Reads may be reordered
 between two writes, but not across one. A missing, extra or different call is an
-effect mismatch. The clock is different: an extra clock read returns the last
+effect mismatch. SQL is compared without its layout, but a different query is a
+difference even if it returns the same rows: whether it also does so tomorrow is
+for a person to judge. The clock is different: an extra clock read returns the last
 recorded time, because that is a correct answer; it is not an external change.
+
+**Rows.** `psycopg` turns bytes from the server into Python values with loaders that
+need the live connection. A replay has none, so rows are decoded while recording.
+The replay hands out copies of the finished values.
+
+**Random numbers.** A generator shared between calls must not be advanced by a shadow
+run, so its draws are recorded and replayed. One that is an argument, or is made
+during the call, is copied with its state instead.
+
+**Code that runs only because of us.** Copying, comparing and printing values can call
+the application: `__deepcopy__`, `__eq__`, `__repr__`. `copy.deepcopy` even rebuilds an
+exception by calling its class. Such calls are not traffic. They get the old version,
+start no trial of their own, are not counted, and may have no side effects. Exceptions
+are copied field by field.
 
 **Clock.** `datetime.now` belongs to a C type and can't be patched normally.
 Tools like freezegun swap the class for a subclass, which breaks identity checks
@@ -163,6 +180,13 @@ Arguments are deep-copied before the served version runs, and arguments and
 result are copied together afterwards, so aliasing between them is preserved.
 Both versions' final arguments are compared along with the result. If a copy
 fails or is too large, the call is inconclusive.
+
+Some inputs are not arguments. The values of the application's context variables are
+copied too, and the shadow run gets a fresh context with them and with the caller's
+decimal precision. Changes to them are compared like changes to arguments.
+
+A FastAPI `Request` gets its own copy: own scope, own `request.state`, and a body that
+is replayed from what the served version read. A WebSocket can't be copied.
 
 ### 3.4 Noise
 
@@ -216,15 +240,21 @@ says nothing about inputs that never occurred. That is what the second rule is f
 a private copy of the code, so normal calls pay nothing. A line counts only if the
 run that executed it matched. Lines *removed* from the old version count too:
 deleting `if amount < 0: raise` leaves no new line to cover, so the plan requires
-the old line to have run in a compared call. Anything left is listed as unproven
-and blocks promotion.
+the old line to have run in a compared call. A changed default value is treated like
+a line that runs when a caller leaves the argument out. Anything left is listed as
+unproven and blocks promotion.
 
 ### 3.7 Safe failure
 
 - A failed canary call is never retried with the old version. The error is raised.
-  If the call had already made an external change, the group rolls back at once.
-  Otherwise the old version is replayed on the same input first: if it fails the
-  same way, the error was normal.
+  Then the old version is replayed on the same input. If it fails the same way, the
+  error was normal. If not, the group rolls back. It also rolls back if this can't be
+  checked, unless the old version is known to raise this error and nothing was changed.
+- If the failed call had already made an external change, the process stops serving
+  the new version while it checks, because the next call could do the same damage.
+- A canary call that hangs never fails and never returns. A supervisor thread looks
+  for calls in progress that take far longer than the old version ever did, and
+  rolls back.
 - All of `probation`'s own work is wrapped. If it fails before the call, the old
   version serves. If it fails after, the result is returned and the sample dropped.
 
@@ -240,7 +270,10 @@ State is in SQLite (WAL mode) behind a `StateStore` protocol.
 - If the store can't be reached, workers keep the last known state and never
   advance. A rollback found locally applies at once and is written later.
 - A worker that starts without a store serves the old version.
-- Evidence is keyed by a hash of the group's old and new code.
+- If the file is deleted or replaced under a running worker, the worker notices that
+  its path leads to another file, reconnects, and collects its evidence again.
+- Evidence is keyed by a hash of the group's old and new code. Each release records
+  its groups and its policy, so the command line shows the rules the workers use.
 
 **Repeated deploys.** If a second deploy happens before the first is promoted, its
 base already contains unproven code. `probation build --carry` keeps the older
