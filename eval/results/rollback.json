@@ -1,0 +1,456 @@
+{
+ "environment": {
+  "commit": "aeb287e",
+  "modified": false,
+  "python": "3.12.16",
+  "system": "Linux x86_64"
+ },
+ "workers": 4,
+ "poll_ms": 50,
+ "results": {
+  "manual": [
+   [
+    {
+     "worker": 0,
+     "ms": 11.90110499999264,
+     "answers_after": 2
+    },
+    {
+     "worker": 1,
+     "ms": 4.978456999992886,
+     "answers_after": 1
+    },
+    {
+     "worker": 2,
+     "ms": 60.87863799999127,
+     "answers_after": 11
+    },
+    {
+     "worker": 3,
+     "ms": 50.774267999997846,
+     "answers_after": 11
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 7.448772000003601,
+     "answers_after": 1
+    },
+    {
+     "worker": 1,
+     "ms": 57.5571820000107,
+     "answers_after": 11
+    },
+    {
+     "worker": 2,
+     "ms": 26.825045000009595,
+     "answers_after": 4
+    },
+    {
+     "worker": 3,
+     "ms": 54.63693800000158,
+     "answers_after": 10
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 43.68974999999864,
+     "answers_after": 7
+    },
+    {
+     "worker": 1,
+     "ms": 22.573215999997842,
+     "answers_after": 3
+    },
+    {
+     "worker": 2,
+     "ms": 11.70162600000424,
+     "answers_after": 2
+    },
+    {
+     "worker": 3,
+     "ms": 37.425206999998295,
+     "answers_after": 6
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 18.742563999978756,
+     "answers_after": 3
+    },
+    {
+     "worker": 1,
+     "ms": 40.32757999999603,
+     "answers_after": 7
+    },
+    {
+     "worker": 2,
+     "ms": 56.17995099999007,
+     "answers_after": 10
+    },
+    {
+     "worker": 3,
+     "ms": 10.454010999978891,
+     "answers_after": 1
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 39.768799000000854,
+     "answers_after": 7
+    },
+    {
+     "worker": 1,
+     "ms": 49.561681000000135,
+     "answers_after": 11
+    },
+    {
+     "worker": 2,
+     "ms": 36.81226100002277,
+     "answers_after": 8
+    },
+    {
+     "worker": 3,
+     "ms": 41.58974000000626,
+     "answers_after": 7
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 17.19593600000735,
+     "answers_after": 3
+    },
+    {
+     "worker": 1,
+     "ms": 51.02555799999209,
+     "answers_after": 11
+    },
+    {
+     "worker": 2,
+     "ms": 10.542643000007956,
+     "answers_after": 1
+    },
+    {
+     "worker": 3,
+     "ms": 39.64435099999264,
+     "answers_after": 6
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 34.724207000010665,
+     "answers_after": 6
+    },
+    {
+     "worker": 1,
+     "ms": 37.7136650000125,
+     "answers_after": 7
+    },
+    {
+     "worker": 2,
+     "ms": 8.821877999992012,
+     "answers_after": 2
+    },
+    {
+     "worker": 3,
+     "ms": 57.60450899998659,
+     "answers_after": 11
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 7.004555999998274,
+     "answers_after": 2
+    },
+    {
+     "worker": 1,
+     "ms": 14.78247500000407,
+     "answers_after": 2
+    },
+    {
+     "worker": 2,
+     "ms": 13.069116999986363,
+     "answers_after": 3
+    },
+    {
+     "worker": 3,
+     "ms": 21.386339000002863,
+     "answers_after": 4
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 57.696681999999555,
+     "answers_after": 11
+    },
+    {
+     "worker": 1,
+     "ms": 11.75931800000285,
+     "answers_after": 2
+    },
+    {
+     "worker": 2,
+     "ms": 32.41451399998141,
+     "answers_after": 6
+    },
+    {
+     "worker": 3,
+     "ms": 58.57389999999896,
+     "answers_after": 11
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 37.76779799997598,
+     "answers_after": 7
+    },
+    {
+     "worker": 1,
+     "ms": 35.08377099998938,
+     "answers_after": 7
+    },
+    {
+     "worker": 2,
+     "ms": 49.58268299998281,
+     "answers_after": 8
+    },
+    {
+     "worker": 3,
+     "ms": 38.36019700000293,
+     "answers_after": 7
+    }
+   ]
+  ],
+  "automatic": [
+   [
+    {
+     "worker": 0,
+     "ms": 9.344921000007389,
+     "answers_after": 1
+    },
+    {
+     "worker": 1,
+     "ms": 51.15816699999698,
+     "answers_after": 12
+    },
+    {
+     "worker": 2,
+     "ms": 18.0156720000042,
+     "answers_after": 3
+    },
+    {
+     "worker": 3,
+     "ms": 53.69967000000031,
+     "answers_after": 11
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 5.975596999988397,
+     "answers_after": 1
+    },
+    {
+     "worker": 1,
+     "ms": 17.30371399999342,
+     "answers_after": 3
+    },
+    {
+     "worker": 2,
+     "ms": 50.0900949999874,
+     "answers_after": 8
+    },
+    {
+     "worker": 3,
+     "ms": 54.93809199998623,
+     "answers_after": 11
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 3.1970369999925197,
+     "answers_after": 0
+    },
+    {
+     "worker": 1,
+     "ms": 27.690746999994076,
+     "answers_after": 5
+    },
+    {
+     "worker": 2,
+     "ms": 28.60157099999583,
+     "answers_after": 5
+    },
+    {
+     "worker": 3,
+     "ms": 24.68377299999247,
+     "answers_after": 4
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 4.522120000018504,
+     "answers_after": 1
+    },
+    {
+     "worker": 1,
+     "ms": 27.090137000016057,
+     "answers_after": 5
+    },
+    {
+     "worker": 2,
+     "ms": 29.349089000021422,
+     "answers_after": 5
+    },
+    {
+     "worker": 3,
+     "ms": 22.25291300001686,
+     "answers_after": 4
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 9.646035999992364,
+     "answers_after": 1
+    },
+    {
+     "worker": 1,
+     "ms": 62.918823000018165,
+     "answers_after": 13
+    },
+    {
+     "worker": 2,
+     "ms": 38.55106800000385,
+     "answers_after": 7
+    },
+    {
+     "worker": 3,
+     "ms": 47.263556000018525,
+     "answers_after": 8
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 6.79550699999254,
+     "answers_after": 1
+    },
+    {
+     "worker": 1,
+     "ms": 42.665325999990955,
+     "answers_after": 8
+    },
+    {
+     "worker": 2,
+     "ms": 35.87624299998993,
+     "answers_after": 7
+    },
+    {
+     "worker": 3,
+     "ms": 36.91121399998565,
+     "answers_after": 7
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 7.834483999999975,
+     "answers_after": 1
+    },
+    {
+     "worker": 1,
+     "ms": 13.99205900000311,
+     "answers_after": 2
+    },
+    {
+     "worker": 2,
+     "ms": 17.73064099998578,
+     "answers_after": 3
+    },
+    {
+     "worker": 3,
+     "ms": 9.413905999991812,
+     "answers_after": 2
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 4.552380000006906,
+     "answers_after": 1
+    },
+    {
+     "worker": 1,
+     "ms": 49.17647900001043,
+     "answers_after": 8
+    },
+    {
+     "worker": 2,
+     "ms": 50.56407200001445,
+     "answers_after": 11
+    },
+    {
+     "worker": 3,
+     "ms": 49.59535600002596,
+     "answers_after": 9
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 2.952608000015289,
+     "answers_after": 0
+    },
+    {
+     "worker": 1,
+     "ms": 10.561230999996951,
+     "answers_after": 2
+    },
+    {
+     "worker": 2,
+     "ms": 33.92178100000365,
+     "answers_after": 6
+    },
+    {
+     "worker": 3,
+     "ms": 23.44730600000844,
+     "answers_after": 3
+    }
+   ],
+   [
+    {
+     "worker": 0,
+     "ms": 3.303592000008848,
+     "answers_after": 0
+    },
+    {
+     "worker": 1,
+     "ms": 55.43587500000058,
+     "answers_after": 10
+    },
+    {
+     "worker": 2,
+     "ms": 52.32053200001019,
+     "answers_after": 9
+    },
+    {
+     "worker": 3,
+     "ms": 43.15431599999897,
+     "answers_after": 10
+    }
+   ]
+  ]
+ }
+}

@@ -3,8 +3,8 @@
 Everything is real except time: the change is committed to a git repository, planned and
 built with the command line, installed into the running FastAPI application, and driven
 with requests that use Postgres and an HTTP provider. To finish in seconds instead of a
-day, every call is compared instead of one in ten, and canary steps have no minimum
-duration. The evidence needed for promotion is the default.
+day, most requests reach the changed code, every call is compared instead of one in ten,
+and the canary is shorter. The evidence needed to leave shadow is the default.
 """
 
 from __future__ import annotations

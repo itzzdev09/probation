@@ -4,10 +4,22 @@ from __future__ import annotations
 
 import random
 from math import log
+from pathlib import Path
 
 import pytest
 
 from probation.evidence import RateAlarm, calls_needed, log_evidence, rate_limit
+
+
+def test_the_pages_name_the_right_numbers() -> None:
+    root = Path(__file__).parent.parent
+    readme, evaluation = (
+        " ".join((root / page).read_text(encoding="utf-8").split())
+        for page in ("README.md", "docs/EVALUATION.md")
+    )
+    for page in (readme, evaluation):
+        assert f"{calls_needed(0.001):,} matching calls" in page
+    assert f"asks for {calls_needed(0.01)} instead" in readme
 
 
 @pytest.mark.parametrize("rate", [0.001, 0.01, 0.05, 0.3])

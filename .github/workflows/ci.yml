@@ -25,6 +25,7 @@ jobs:
       - run: ruff format --check .
       - run: ruff check .
       - run: mypy
+      - run: python -m eval.report --check # the pages show what eval/results contains
 
   linux:
     strategy:
