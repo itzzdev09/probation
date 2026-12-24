@@ -43,7 +43,8 @@ def release(project: Project, tmp_path: Path) -> Any:
 
 
 def serve(run: Any, version: str) -> None:
-    """Put every group in a stage where `version` serves."""
+    """Put every group in a stage where `version` serves, and keep it there."""
+    run._refresh_mode = lambda group: None  # the state thread would undo it
     for g in run.groups.values():
         g.mode = 2 if version == "new" else 0
 
