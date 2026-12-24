@@ -252,3 +252,16 @@ def test_data_in_urls_is_not_stored(start: Any, client: Any, changed: str) -> No
     (cluster,) = run.store.clusters()
     assert "/customers/*/card" in cluster.summary
     assert secret not in json.dumps(cluster.example) + cluster.summary
+
+
+def test_examples_do_not_show_the_insides_of_a_client(start: Any, server: Any) -> None:
+    @probation.trial(old=lambda client: client.get("/a").json()["path"])
+    def fetch(client: httpx.Client) -> str:
+        return str(client.get("/a").json()["path"]) + "!"
+
+    run = start()
+    with httpx.Client(base_url=server.url) as client:
+        fetch(client)
+    run.drain()
+    (cluster,) = run.store.clusters()
+    assert cluster.example["input"] == {"client": "Client"}

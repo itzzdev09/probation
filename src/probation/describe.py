@@ -320,6 +320,8 @@ class Describer:
             if depth == 0 or not x:
                 return f"{_type(x)} of {len(x)}"
             return f"{_type(x)} of {len(x)}, first: {self.render(next(iter(x)), depth - 1)}"
+        if viewed(x) is not x:
+            return _type(x)  # a live handle, such as a client: its attributes tell nothing
         state = getattr(x, "__dict__", None)
         if state and depth:
             parts = [
