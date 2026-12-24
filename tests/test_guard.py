@@ -220,6 +220,43 @@ def test_calling_into_a_live_event_loop(start: Any) -> None:
     assert called == []
 
 
+INHERIT = """
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+import probation
+from probation.context import ACTIVE, BYPASS
+
+def old(n):
+    return pool.submit(int, n).result()
+
+@probation.trial(old=old)
+def new(n):
+    return pool.submit(int, n).result() + 0
+
+def look():
+    seen.append((ACTIVE.get(), BYPASS.get()))
+
+seen, pool = [], ThreadPoolExecutor(1)
+run = probation.start(sys.argv[1], packages=["__main__"])
+thread = threading.Thread(target=look)
+thread.start()
+thread.join()
+new(1)  # creates the thread of the pool
+pool.submit(look).result()
+assert seen == [(None, False), (None, False)], seen
+"""
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="new in 3.14")
+def test_threads_that_inherit_a_context(tmp_path: Path) -> None:
+    """With this option, a thread starts with a copy of the context it was started in."""
+    main, store = tmp_path / "main.py", tmp_path / "state.db"
+    main.write_text(INHERIT, encoding="utf-8")
+    option = ("-X", "thread_inherit_context=1")
+    subprocess.run([sys.executable, *option, str(main), str(store)], check=True, timeout=60)
+
+
 def test_shadow_runs_are_silent(start: Any, capfd: Any, caplog: Any) -> None:
     def old() -> int:
         logging.getLogger("app").warning("served")

@@ -240,10 +240,15 @@ def _patch_threads(patcher: Patcher) -> None:
 
     def start(self: threading.Thread) -> None:
         frame = ACTIVE.get()
-        # Pool threads outlive the call that happens to create them; `submit` handles them.
-        if frame is None or getattr(self, "_target", None) is pool_worker or BYPASS.get():
-            with bypass():
-                return real_start(self)
+        if frame is None:
+            return real_start(self)
+        if getattr(self, "_target", None) is pool_worker or BYPASS.get():
+            # Pool threads outlive the call that happens to create them; `submit` handles them.
+            # A thread may inherit the context it is started in, so that has no trace of us.
+            context = contextvars.copy_context()
+            context.run(ACTIVE.set, None)
+            context.run(BYPASS.set, False)
+            return context.run(real_start, self)
         self.run = _carry(frame, self.run)  # type: ignore[method-assign]
         if frame.mode is Mode.REPLAY:
             self.run = _silent(self.run)  # type: ignore[method-assign]
