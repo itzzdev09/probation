@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
-import random
+import hashlib
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -72,7 +72,7 @@ def test_path_points_at_the_difference() -> None:
     [
         lambda: (i for i in range(3)),
         lambda: lambda: None,
-        lambda: random.Random(1),  # state is held in C, and it has no __eq__
+        lambda: hashlib.sha256(b"x"),  # state is held in C, and it has no __eq__
         lambda: iter([1]),
     ],
 )
