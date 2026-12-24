@@ -131,6 +131,20 @@ def test_the_whole_life_of_a_change(cli: Callable[..., Any]) -> None:
     assert "app:price\n  rolled back: too scary" in out
 
 
+def test_one_variable_sets_the_store_for_both_sides(
+    cli: Callable[..., Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("PROBATION_STORE", str(tmp_path / "shared.db"))
+    cli("build", "--repo", "repo", "--base", "HEAD~1")
+    importlib.invalidate_caches()
+    sys.modules.pop("app", None)
+    importlib.import_module("app")
+    probation.install("probation.bundle.json")
+    code, out, _ = cli("status")
+    assert code == 0 and "app:price\n  shadow" in out
+    assert (tmp_path / "shared.db").exists()
+
+
 def test_status_shows_the_policy_of_the_workers(cli: Callable[..., Any]) -> None:
     cli("build", "--repo", "repo", "--base", "HEAD~1")
     serve(max_mismatch_rate=0.25)
