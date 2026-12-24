@@ -120,8 +120,9 @@ hooks. So there are several layers:
 2. **Live objects.** The same check runs on the real objects behind the names,
    since a global may hold an open file, a raw connection or a lock that live calls
    wait for. Applications also create clients at startup or on first use, so the
-   check is repeated before every shadow run. The plan lists the module-level objects
-   to look at. Objects are judged by their type, without running their code.
+   check is repeated before every shadow run. The plan lists what to look at by exact
+   name, so a function that reads `service.rate` isn't refused because of
+   `service.lock`. Objects are judged by their type, without running their code.
 3. **Run time, Python.** Adapters replay `httpx`, `psycopg`, clock, random and
    UUID calls. Everything else that writes is refused: an audit hook, plus patches
    on socket methods, asyncio transports, `os.write`, queues and thread starts.
@@ -383,9 +384,10 @@ Things a reader of the code should know. Only the first could let a shadow run r
 real service.
 
 - **Where the check of live objects stops.** It looks 4 levels deep, at 50 items of each
-  container and at 5,000 objects. A client written in C that is hidden deeper than that,
-  and hands its work to a thread of its own, isn't noticed. Everything that goes through
-  Python's own sockets, files and queues is still refused.
+  container and at 5,000 objects, and not into the objects of libraries, except FastAPI's
+  `app.state`. A client written in C that is hidden from it, and hands its work to a thread
+  of its own, isn't noticed. Everything that goes through Python's own sockets, files and
+  queues is still refused.
 - **Changing a shared object in a way the static rules can't see.** `x = CACHE; x[k] = 1` is
   found. `helper(CACHE)`, where `helper` changes its argument, is not, and then the shadow
   run changes the live object.
