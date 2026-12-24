@@ -14,26 +14,45 @@ type FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 _FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-def strip_docstrings(node: ast.AST) -> ast.AST:
-    """A copy without docstrings, so that editing one is not a change."""
-    node = copy.deepcopy(node)
-    for item in ast.walk(node):
-        if isinstance(item, (*_FUNCTION, ast.ClassDef, ast.Module)):
-            body = item.body
-            if (
-                body
-                and isinstance(body[0], ast.Expr)
-                and isinstance(body[0].value, ast.Constant)
-                and isinstance(body[0].value.value, str)
-            ):
-                item.body = body[1:] or [ast.Pass()]
-    return node
+def strip_docstrings[N: ast.AST](node: N) -> N:
+    """A copy without docstrings, so that editing one is not a change.
+
+    Only statements are copied: no expression contains a docstring.
+    """
+    out = copy.copy(node)
+    for part in ("body", "orelse", "finalbody", "handlers", "cases"):
+        block = getattr(node, part, None)
+        if isinstance(block, list):
+            setattr(out, part, [strip_docstrings(item) for item in block])
+    if (
+        isinstance(out, (*_FUNCTION, ast.ClassDef))
+        and ast.get_docstring(out, clean=False) is not None
+    ):
+        out.body = out.body[1:] or [ast.Pass()]
+    return out
 
 
 def normal_form(node: ast.AST) -> str:
     """Text that is equal for two pieces of code that differ only in comments,
     docstrings or formatting."""
-    return ast.dump(strip_docstrings(node), include_attributes=False)
+    return _dump(strip_docstrings(node))
+
+
+def _dump(value: object) -> str:
+    """Like `ast.dump`, but with the same result in every Python version.
+
+    A bundle may be built with one version and run with another. New versions add fields,
+    and those are empty for code that doesn't use them, so empty fields are left out.
+    """
+    if isinstance(value, ast.AST):
+        if isinstance(value, ast.Constant | ast.MatchSingleton):  # these can hold a None
+            return f"{type(value).__name__}({value.value!r})"
+        fields = [(name, getattr(value, name, None)) for name in value._fields]
+        fields = [(name, x) for name, x in fields if x is not None and x != []]
+        return f"{type(value).__name__}({', '.join(f'{name}={_dump(x)}' for name, x in fields)})"
+    if isinstance(value, list):
+        return f"[{', '.join(map(_dump, value))}]"
+    return repr(value)
 
 
 @dataclass(slots=True)

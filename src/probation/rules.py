@@ -21,7 +21,7 @@ _SAFE_STDLIB = frozenset(
     contextvars copy csv dataclasses decimal difflib email enum errno fnmatch fractions
     functools graphlib gzip hashlib heapq hmac html importlib inspect io ipaddress itertools
     json keyword linecache locale logging lzma math mimetypes numbers operator pathlib pickle
-    platform posixpath pprint queue quopri re reprlib statistics string stringprep struct sys
+    platform posixpath pprint queue quopri re reprlib shlex statistics string stringprep struct sys
     textwrap threading timeit tokenize tomllib traceback types typing unicodedata warnings
     weakref xml zlib zoneinfo bz2 binascii ntpath token opcode dis symtable stat asyncio
     __future__
@@ -31,7 +31,8 @@ _SAFE_PACKAGES = frozenset(
     """
     pydantic pydantic_core pydantic_settings fastapi starlette typing_extensions annotated_types
     attr attrs numpy dateutil pytz tzdata orjson msgspec jinja2 markupsafe babel
-    sortedcontainers more_itertools toolz structlog
+    sortedcontainers more_itertools toolz structlog idna packaging slugify yaml jwt bs4 markdown
+    humanize isodate
     """.split()
 )
 _SAFE_PARTS = {
@@ -39,9 +40,10 @@ _SAFE_PARTS = {
         """
     path environ getenv getpid fspath sep linesep name cpu_count urandom getcwd PathLike listdir
     scandir stat walk fsencode fsdecode curdir pardir extsep altsep get_terminal_size
+    SEEK_SET SEEK_CUR SEEK_END
     """.split()
     ),
-    "http": frozenset({"HTTPStatus", "HTTPMethod"}),
+    "http": frozenset({"HTTPStatus", "HTTPMethod", "cookies", "cookiejar"}),
     "urllib": frozenset({"parse", "error"}),
 }
 _EFFECT_PARTS = {

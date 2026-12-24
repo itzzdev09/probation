@@ -33,7 +33,7 @@ runs:
     - uses: actions/setup-python@v7
       id: python
       with:
-        python-version: "3.12"
+        python-version: "3.14" # the newest, because it also reads code for older versions
         update-environment: false # leave the caller's Python alone
 
     - id: plan

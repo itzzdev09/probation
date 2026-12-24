@@ -25,7 +25,8 @@ from .source import (
 
 _DEFAULT_EXCLUDE = (
     "tests/*", "*/tests/*", "test/*", "test_*.py", "*/test_*.py", "*_test.py", "conftest.py",
-    "*/conftest.py", "setup.py", "docs/*", "examples/*", "*/migrations/*",
+    "*/conftest.py", "setup.py", "docs/*", "examples/*", "*migrations/versions/*",
+    "*alembic/versions/*", "*/migrations/[0-9]*.py",
 )  # fmt: skip
 
 
@@ -106,7 +107,7 @@ def make_plan(
     head_sha = repo.commit(head)
     base_sha = repo.merge_base(base, head_sha)
     before, bad_before = _read(repo, base_sha, config)
-    after, bad_after = _read(repo, head_sha, config)
+    after, bad_after = _read(repo, head_sha, config, before)
     plan = compare_modules(before, after, config, older)
     plan.base, plan.head = base_sha, head_sha
     plan.unparsed = sorted(bad_before | bad_after)
@@ -116,7 +117,10 @@ def make_plan(
     return plan
 
 
-def _read(repo: Repo, commit: str, config: Config) -> tuple[dict[str, Module], set[str]]:
+def _read(
+    repo: Repo, commit: str, config: Config, known: Mapping[str, Module] | None = None
+) -> tuple[dict[str, Module], set[str]]:
+    """Parse the application at one commit. Files that are as in `known` are not parsed again."""
     patterns = (*_DEFAULT_EXCLUDE, *config.exclude)
     paths = [
         p for p in repo.python_files(commit) if not any(fnmatch.fnmatch(p, x) for x in patterns)
@@ -126,6 +130,10 @@ def _read(repo: Repo, commit: str, config: Config) -> tuple[dict[str, Module], s
     for path, source in repo.read(commit, paths).items():
         name = module_name(path, config.source)
         if name is None:
+            continue
+        same = known.get(name) if known else None
+        if same is not None and same.path == path and same.source == source:
+            modules[name] = same
             continue
         try:
             modules[name] = parse_module(name, path, source)
@@ -170,6 +178,9 @@ def compare_modules(
         if old is None:
             plan.new_functions += [f"{name}:{q}" for q in new.functions]
             continue
+        carried = [m for fid, m in origins.items() if fid.partition(":")[0] == name]
+        if old is new and not carried:
+            continue  # the file is the same
         for qualname, function in new.functions.items():
             fid = f"{name}:{qualname}"
             origin = origins.get(fid, old)
@@ -190,9 +201,8 @@ def compare_modules(
                     )
                 )  # fmt: skip
         plan.removed_functions += [f"{name}:{q}" for q in old.functions if q not in new.functions]
-        versions = [old, *(m for fid, m in origins.items() if fid.partition(":")[0] == name)]
         plan.values += sorted(
-            {f"{name}:{v}" for m in versions for v, form in m.values.items()
+            {f"{name}:{v}" for m in (old, *carried) for v, form in m.values.items()
              if new.values.get(v) != form}
         )  # fmt: skip
     for name, old in before.items():
@@ -223,7 +233,7 @@ def _finish(plan: Plan, after: Mapping[str, Module], config: Config) -> None:
             **app.reachable(both[change.id], both),
         }
         calls = functools.partial(_calls, app, both, change.id)
-        change.reasons += _effects(change.id, everything, rules, calls)
+        change.reasons += _effects(change.id, everything, app, rules, calls)
         for other in sorted(skipped & everything.keys()):
             change.reasons.append(f"{calls(other)}, which changed but is skipped")
     _cached_callers(app, changed, both)
@@ -340,10 +350,17 @@ def _stale_values(
 
 
 def _effects(
-    fid: str, reach: Mapping[str, Refs], rules: Rules, calls: Callable[[str], str]
-) -> list[str]:  # fmt: skip
+    fid: str, reach: Mapping[str, Refs], app: App, rules: Rules, calls: Callable[[str], str]
+) -> list[str]:
+    own = {name.partition(".")[0] for name in app.modules}
+
+    def refuses(dotted: str) -> str | None:
+        if dotted.partition(".")[0] in own:
+            return f"uses {dotted}, which is not in the files that could be read"
+        return rules.refuses(dotted)
+
     for name, refs in reach.items():
-        refused = (rules.refuses(dotted) for dotted in sorted(refs.external))
+        refused = map(refuses, sorted(refs.external))
         problem = next((p for p in (*sorted(refs.effects), *refused) if p), None)
         if problem:
             return [problem if name == fid else f"{calls(name)}, which {problem}"]
