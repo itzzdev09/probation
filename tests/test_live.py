@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import _socket
 import asyncio
 import collections
 import decimal
@@ -9,7 +10,10 @@ import functools
 import itertools
 import queue
 import random
+import socket
+import sys
 import threading
+import types
 from contextvars import ContextVar
 from decimal import Decimal
 from typing import Any
@@ -76,7 +80,7 @@ def uses_attribute_with_the_same_name(x: Any) -> Any:
     ],
 )
 def test_shared_objects(function: Any, reason: str | None) -> None:
-    assert live_effects(function, Rules(), {"tests"}) == reason
+    assert live_effects([function], Rules(), {"tests"}) == reason
 
 
 def test_captured_objects() -> None:
@@ -84,13 +88,105 @@ def test_captured_objects() -> None:
     limit = asyncio.Semaphore(3)
     fine = collections.Counter("abc")
     effects = functools.partial(live_effects, rules=Rules(), packages={"tests"})
-    assert effects(lambda: waiting.get()) == (
+    assert effects([lambda: waiting.get()]) == (
         "reaches waiting, which is a queue shared with live calls"
     )
-    assert effects(lambda: limit.locked()) == (
+    assert effects([lambda: limit.locked()]) == (
         "reaches limit, which is a lock shared with live calls"
     )
-    assert effects(lambda: fine["a"]) is None
+    assert effects([lambda: fine["a"]]) is None
+
+
+class Lazy:
+    """Like the proxies of web frameworks: any use of it runs the application's code."""
+
+    def __init__(self, target: Any) -> None:
+        object.__setattr__(self, "target", target)
+
+    @property
+    def __class__(self) -> Any:
+        return type(self.target())
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.target(), name)
+
+    def __iter__(self) -> Any:
+        return iter(self.target())
+
+    def __next__(self) -> Any:
+        return next(self.target())
+
+
+class Hostile:
+    __slots__ = ("unset",)
+
+    def __getattribute__(self, name: str) -> Any:
+        raise RuntimeError(name)
+
+
+def test_looking_at_an_object_does_not_run_its_code(server: Any) -> None:
+    def fetch() -> Any:
+        raise AssertionError("the proxy was resolved")
+
+    lazy, hostile = Lazy(fetch), Hostile()
+    effects = functools.partial(live_effects, rules=Rules(), packages={"tests"})
+    assert (
+        effects([lambda: lazy.name]) == "reaches lazy, which is an iterator shared with live calls"
+    )
+    assert effects([lambda: hostile.name]) is None
+    Lazy.__module__ = "framework.local"
+    try:
+        assert effects([lambda: lazy.name]) == (
+            "reaches lazy, which uses framework, which has no adapter and is not on the safe list"
+        )
+    finally:
+        Lazy.__module__ = __name__
+    with open(__file__, encoding="utf-8") as words:
+        assert effects([lambda: words.readline()]) == "reaches words, which is an open file"
+    out, opener = sys.stdout, open  # opening a file is checked when it happens
+    assert effects([lambda: opener(out.name)]) is None
+    send = socket.socket.send
+    assert effects([lambda: send]) is None
+    connect = _socket.getaddrinfo
+    assert effects([lambda: connect]) == "reaches connect, which uses _socket, which has no adapter"
+
+
+LATE: Any = None
+SETTINGS = types.ModuleType("tests.settings")
+SETTINGS.rate, SETTINGS.jobs = 2, None  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("place", ["global", "module"])
+def test_objects_created_after_the_start_are_noticed(
+    start: Any, monkeypatch: pytest.MonkeyPatch, place: str
+) -> None:
+    """Clients and queues are often made at startup, when the trial is already running."""
+
+    def old(n: int) -> int:
+        return n
+
+    @probation.trial(old=old)
+    def new(n: int) -> int:
+        for jobs in (LATE, SETTINGS.jobs):
+            if jobs is not None:
+                jobs.put(n)
+        return n
+
+    run = start(packages=["tests"])
+    new(1)
+    run.drain()
+    assert run.stats["matched"] == 1
+    jobs: queue.SimpleQueue[int] = queue.SimpleQueue()  # written in C, so it can't be guarded
+    if place == "global":
+        monkeypatch.setitem(globals(), "LATE", jobs)
+    else:
+        monkeypatch.setattr(SETTINGS, "jobs", jobs)
+    new(2)
+    run.drain()
+    name = "LATE" if place == "global" else "SETTINGS.jobs"
+    assert jobs.empty()
+    assert group(run, "new").held == f"reaches {name}, which is a queue shared with live calls"
+    assert run.stats["matched"] == 1
 
 
 def test_a_held_group_keeps_serving_the_old_version(start: Any) -> None:

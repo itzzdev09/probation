@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import builtins
 import fnmatch
 import functools
 import tomllib
@@ -65,6 +66,7 @@ class Change:
     reasons: list[str] = field(default_factory=list)  # why it can't go on probation
     group: str = ""
     lines: int = 0  # changed statements that need proof
+    uses: list[str] = field(default_factory=list)  # module-level objects it may reach
 
     @property
     def supported(self) -> bool:
@@ -83,6 +85,7 @@ class Plan:
     skipped: list[str]  # by configuration, or not written by AI with --only-ai
     unparsed: list[str]
     carried: list[str] = field(default_factory=list)  # older than base, see `older`
+    packages: list[str] = field(default_factory=list)  # the application's top-level names
 
     @property
     def on_probation(self) -> list[Change]:
@@ -215,6 +218,7 @@ def compare_modules(
 def _finish(plan: Plan, after: Mapping[str, Module], config: Config) -> None:
     """Decide what is supported, and form the groups."""
     app = App(after)
+    plan.packages = sorted({name.partition(".")[0] for name in after})
     changed = {c.id: c for c in plan.changes}
     skipped = set(plan.skipped)
     changed_values = {(v.partition(":")[0], v.partition(":")[2]) for v in plan.values}
@@ -232,6 +236,7 @@ def _finish(plan: Plan, after: Mapping[str, Module], config: Config) -> None:
             **app.reachable(both[change.id], both, guess=False),
             **app.reachable(both[change.id], both),
         }
+        change.uses = _uses(app, everything.values())
         calls = functools.partial(_calls, app, both, change.id)
         change.reasons += _effects(change.id, everything, app, rules, calls)
         for other in sorted(skipped & everything.keys()):
@@ -365,6 +370,18 @@ def _effects(
         if problem:
             return [problem if name == fid else f"{calls(name)}, which {problem}"]
     return []
+
+
+def _uses(app: App, refs: Iterable[Refs]) -> list[str]:
+    """Module-level objects that exist only at run time, so that the runtime can look at them."""
+    found = set()
+    for module, name in {value for one in refs for value in one.values}:
+        thing = app.lookup(module, name.partition(".")[0])
+        if thing is None and not hasattr(builtins, name):
+            found.add(f"{module}:{name}")  # perhaps some function creates it: `global name`
+        elif thing is not None and thing.kind in ("value", "class"):
+            found.add(f"{thing.module}:{thing.name}")
+    return sorted(found)
 
 
 def _calls(app: App, both: Mapping[str, Refs], fid: str, goal: str) -> str:

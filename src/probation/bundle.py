@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,7 @@ from .loader import fingerprint
 from .plan import Plan
 
 DEFAULT_BUNDLE = "probation.bundle.json"
-FORMAT = 1
+FORMAT = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +23,7 @@ class Entry:
     old: str  # fingerprint of the old function
     new: str  # fingerprint of the new function
     source: str  # key of the old source file
+    uses: list[str]  # module-level objects it may reach, such as "app.state:producer"
 
 
 @dataclass(slots=True)
@@ -34,6 +35,7 @@ class Bundle:
     sources: dict[str, str]
     unsupported: dict[str, list[str]]
     allow: list[str]
+    packages: list[str]
 
     def modules(self) -> list[str]:
         return sorted({fid.partition(":")[0] for fid in self.functions})
@@ -45,10 +47,19 @@ class Bundle:
             text = change.old_module.source
             key = hashlib.sha256(text.encode()).hexdigest()[:16]
             sources[key] = text
-            functions[change.id] = Entry(fingerprint(change.old), fingerprint(change.new), key)
+            functions[change.id] = Entry(
+                fingerprint(change.old), fingerprint(change.new), key, change.uses
+            )
         unsupported = {c.id: c.reasons for c in plan.unsupported}
         return cls(
-            plan.base, plan.head, plan.groups, functions, sources, unsupported, sorted(allow)
+            plan.base,
+            plan.head,
+            plan.groups,
+            functions,
+            sources,
+            unsupported,
+            sorted(allow),
+            plan.packages,
         )
 
     def write(self, path: str | os.PathLike[str]) -> None:
@@ -57,13 +68,11 @@ class Bundle:
             "base": self.base,
             "head": self.head,
             "groups": self.groups,
-            "functions": {
-                k: {"old": e.old, "new": e.new, "source": e.source}
-                for k, e in self.functions.items()
-            },
+            "functions": {fid: asdict(entry) for fid, entry in self.functions.items()},
             "sources": self.sources,
             "unsupported": self.unsupported,
             "allow": self.allow,
+            "packages": self.packages,
         }
         Path(path).write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
@@ -82,7 +91,7 @@ class Bundle:
         return cls(
             data["base"], data["head"], data["groups"],
             {k: Entry(**e) for k, e in data["functions"].items()},
-            data["sources"], data["unsupported"], data["allow"],
+            data["sources"], data["unsupported"], data["allow"], data["packages"],
         )  # fmt: skip
 
     def unfinished(self, promoted: Iterable[str]) -> dict[str, str]:

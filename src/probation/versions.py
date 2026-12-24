@@ -154,6 +154,14 @@ def _templates() -> dict[str, types.CodeType]:
 _TEMPLATES = _templates()
 
 
+_replaced: dict[int, types.CodeType] = {}  # by id of the code that is there now
+
+
+def own_code(function: types.FunctionType) -> types.CodeType:
+    """The code of a function, also while its calls are redirected."""
+    return _replaced.get(id(function.__code__), function.__code__)
+
+
 def redirect(
     function: types.FunctionType, dispatch: Callable[[tuple[Any, ...], dict[str, Any]], Any]
 ) -> Callable[[], None]:
@@ -177,9 +185,11 @@ def redirect(
     )
     function.__signature__ = signature  # type: ignore[attr-defined]
     function.__code__ = code
+    _replaced[id(code)] = original
 
     def undo() -> None:
         function.__code__ = original
+        _replaced.pop(id(code), None)
         if not had_signature:
             function.__dict__.pop("__signature__", None)
 

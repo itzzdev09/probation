@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import functools
 import importlib
 import inspect
 import logging
@@ -103,8 +104,9 @@ def _adopt(run: Runtime, make: Callable[[], Member], function: types.FunctionTyp
     member = make()
     run.add(member.group)
     packages = effects.ambient.app_packages
-    for one in (member.old.plain, member.new.plain):
-        member.group.held = member.group.held or live_effects(one, Rules(), packages)
+    both = (member.old.plain, member.new.plain)
+    member.look = functools.partial(live_effects, both, Rules(), packages)
+    member.group.held = member.look()
     _undo.append(versions.redirect(function, run.dispatcher(member)))
 
 
@@ -144,7 +146,7 @@ def install(
             modules[name] = importlib.import_module(name)
         except Exception as exc:
             problems[name] = f"module can't be imported: {type(exc).__name__}: {exc}"
-    own = {name.partition(".")[0] for name in (*packages, *modules)}
+    own = {name.partition(".")[0] for name in (*packages, *release.packages)}
     run = _create(store, policy, own)
     rules = Rules(release.allow)
     for gid, ids in release.groups.items():
@@ -156,10 +158,14 @@ def install(
                 if name in problems:
                     raise Unsupported(problems[name])
                 live.append(load_member(release, fid, group, modules[name], rules, own))
-        except Unsupported as exc:
+        except Exception as exc:  # whatever is wrong, the application must start
+            reason = str(exc)
+            if not isinstance(exc, Unsupported):
+                log.exception("probation: internal error while loading %s", fid)
+                reason = f"internal error: {type(exc).__name__}: {exc}"
             # A group is only consistent as a whole, so one bad member excludes them all.
             for other in ids:
-                run.unsupported[other] = str(exc) if other == fid else f"grouped with {fid}: {exc}"
+                run.unsupported[other] = reason if other == fid else f"grouped with {fid}: {reason}"
             continue
         run.add(group)
         for function, member in live:
