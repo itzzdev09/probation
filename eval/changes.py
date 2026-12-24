@@ -1,4 +1,8 @@
-"""Runs the 26 planned changes: python -m eval.changes [names...] --seeds 1 2 3"""
+"""Runs the 26 planned changes: python -m eval.changes [names...] --seeds 1 2 3
+
+A change that few requests reach needs more of them than the usual limit:
+python -m eval.changes kinder_message --seeds 1 --requests 400000 --save rare
+"""
 
 from __future__ import annotations
 
@@ -8,7 +12,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-from .harness import Trial, read_service, run_all, run_trial, save
+from .harness import JOBS, Trial, read_service, run_all, run_trial, save
 from .scenarios import ALL
 
 EXPECTED = json.loads(Path(__file__).with_name("expected.json").read_text(encoding="utf-8"))
@@ -18,19 +22,32 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("names", nargs="*", default=list(ALL))
     parser.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3])
-    parser.add_argument("--jobs", type=int, default=6)
+    parser.add_argument("--jobs", type=int, default=JOBS)
+    parser.add_argument(
+        "--requests", type=int, default=Trial.max_requests, help="at most this many"
+    )
+    parser.add_argument("--save", help="name of the result file; `changes` if all changes run")
     args = parser.parse_args()
     files = read_service()
     trials = [
-        Trial(name, files, ALL[name].apply(files), ALL[name].traffic, seed, ALL[name].approve)
+        Trial(
+            name,
+            files,
+            ALL[name].apply(files),
+            ALL[name].traffic,
+            seed,
+            ALL[name].approve,
+            max_requests=args.requests,
+        )
         for name in args.names
         for seed in args.seeds
     ]
     results = run_all(run_trial, trials, args.jobs)
     for name in args.names:
         show(name, [r for r in results if r["name"] == name])
-    if set(args.names) == set(ALL):
-        print("saved", save("changes", results, seeds=args.seeds))
+    target = args.save or ("changes" if set(args.names) == set(ALL) else None)
+    if target:
+        print("saved", save(target, results, seeds=args.seeds, max_requests=args.requests))
 
 
 def show(name: str, runs: list[dict[str, Any]]) -> None:

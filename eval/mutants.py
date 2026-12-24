@@ -6,7 +6,7 @@ import argparse
 from collections import Counter
 from typing import Any
 
-from .harness import Trial, read_service, run_all, run_trial, save
+from .harness import JOBS, Trial, read_service, run_all, run_trial, save
 from .mutate import REACHED_BY, Mutant, choose, mutants
 from .oracle import KINDS, REQUESTS, observe
 
@@ -37,7 +37,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("names", nargs="*", help="parts of names; all mutants if left out")
     parser.add_argument("--count", type=int, default=1000, help="run at most this many")
-    parser.add_argument("--jobs", type=int, default=8)
+    parser.add_argument("--jobs", type=int, default=JOBS)
     args = parser.parse_args()
     every = mutants(read_service())
     chosen = [m for m in every if not args.names or any(n in m.name for n in args.names)]

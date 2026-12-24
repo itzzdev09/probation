@@ -34,6 +34,7 @@ from urllib.parse import urlencode
 SERVICE = Path(__file__).parent / "service"
 RESULTS = Path(__file__).parent / "results"
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://postgres@localhost/probation")
+JOBS = min(10, max(1, (os.cpu_count() or 1) - 1))  # each trial keeps about one core busy
 
 COMPRESSED = {
     "sample_rate": 1.0,
