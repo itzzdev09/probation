@@ -7,6 +7,7 @@ import queue
 import sys
 import threading
 from collections.abc import Callable, Coroutine
+from contextvars import Context
 from time import perf_counter
 from typing import Any
 
@@ -68,10 +69,10 @@ class Worker:
             return "unknown"
         return f"{frame.f_globals.get('__name__', '?')}.{frame.f_code.co_name}"
 
-    def run_async(self, coroutine: Coroutine[Any, Any, Any], limit: float) -> Any:
+    def run_async(self, coroutine: Coroutine[Any, Any, Any], limit: float, context: Context) -> Any:
         assert self.loop is not None
         loop = self.loop
-        task = loop.create_task(coroutine)
+        task = loop.create_task(coroutine, context=context)
 
         async def watch() -> None:
             await asyncio.wait({task}, timeout=limit)

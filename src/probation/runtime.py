@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import collections
+import contextvars
+import decimal
 import functools
 import hashlib
 import inspect
@@ -42,6 +44,7 @@ _random = random.Random().random  # private, so the application's own sequence i
 _OLD, _NEW = Version.OLD, Version.NEW
 SERVE_OLD, SERVE_BOTH, SERVE_NEW = 0, 1, 2
 
+_UNSET = object()  # value of a context variable that has none
 MAX_ABANDONED = 2  # hung shadow threads tolerated per process
 _BASELINE = 512  # served-version durations kept for the slow-canary check
 
@@ -108,12 +111,13 @@ class Job:
 
     member: Member
     version: Version  # the one that served
-    before: Any  # (args, kwargs), copied before the call
+    before: Any  # (args, kwargs, context variables), copied before the call
     tape: Tape
     frame: Frame
     outcome: Outcome = field(default_factory=Outcome)
     duration: float = 0.0
     paused: bool = False
+    decimals: decimal.Context = field(default_factory=lambda: decimal.getcontext().copy())
 
 
 class Runtime:
@@ -124,6 +128,7 @@ class Runtime:
         self.describer = Describer(os.urandom(32), self.words, full=policy.capture == "full")
         self.has_key = False
         self.groups: dict[str, Group] = {}
+        self.context_vars: tuple[contextvars.ContextVar[Any], ...] = ()
         self.unsupported: dict[str, str] = {}  # changed functions that run unprotected
         self.release = ""  # the commit, if installed from a bundle
         self.jobs: queue.Queue[Any] = queue.Queue(maxsize=policy.queue_size)
@@ -309,7 +314,7 @@ class Runtime:
             if group.mode == SERVE_BOTH and version is _OLD:
                 # Recorded only to time the old version under the same conditions.
                 return version, Job(member, version, None, tape, frame)
-            before = snapshot((args, kwargs), self.policy.max_nodes)
+            before = snapshot((args, kwargs, self._read_context()), self.policy.max_nodes)
             return version, Job(member, version, before, tape, frame)
         except SnapshotError as exc:
             self._inconclusive(group, f"arguments: {exc}")
@@ -449,16 +454,16 @@ class Runtime:
         try:
             limit = self.policy.max_nodes
             details = failure.args if failure is not None else None
-            after = snapshot((args, kwargs, result, details), limit)
+            after = snapshot((args, kwargs, result, details, self._read_context()), limit)
         except SnapshotError as exc:
             self._inconclusive(group, f"result: {exc}")
             return False
-        args, kwargs, result, details = after
+        args, kwargs, result, details, context = after
         job.duration = duration
         job.outcome = Outcome(
             result=result,
             failure=Failure(failure.kind, details) if failure is not None else None,
-            arguments=_named(job.member, args, kwargs),
+            arguments=self._inputs(job.member, args, kwargs, context),
             lines=job.frame.lines or set(),
         )
         try:
@@ -556,7 +561,7 @@ class Runtime:
         group, member = job.member.group, job.member
         signature = self.describer.signature(found)
         cid = cluster_id(group.id, member.id, signature)
-        arguments = _named(member, *job.before)
+        arguments = self._inputs(member, *job.before)
         hit = ClusterHit(
             cid, member.id, "; ".join(signature), self.describer.example(found, arguments),
             measure(arguments),
@@ -588,7 +593,7 @@ class Runtime:
     def _replay(self, job: Job, version: Version, worker: Worker) -> Outcome:
         """Run one version on a copy of the input, answering its effects from the tape."""
         member = job.member
-        args, kwargs = snapshot(job.before, self.policy.max_nodes)
+        args, kwargs, values = snapshot(job.before, self.policy.max_nodes)
         replay = Replay(job.tape)
         policy = self.policy
         limit = min(
@@ -601,12 +606,14 @@ class Runtime:
         out = Outcome()
         function = member.runnable(version).guarded
         worker.deadline = deadline
-        token = ACTIVE.set(frame)
+        # A fresh context, so that a shadow run sees what its call saw and leaves nothing behind.
+        context = contextvars.Context()
+        context.run(self._enter, frame, values, job.decimals)
         try:
             if member.is_async:
-                out.result = worker.run_async(function(*args, **kwargs), limit)
+                out.result = worker.run_async(function(*args, **kwargs), limit, context)
             else:
-                out.result = function(*args, **kwargs)
+                out.result = context.run(function, *args, **kwargs)
         except ShadowTimeout:
             out.timed_out = True
         except ShadowAbort:
@@ -614,15 +621,35 @@ class Runtime:
         except BaseException as exc:
             out.failure = Failure.of(exc)
         finally:
-            ACTIVE.reset(token)
             worker.deadline = None
             frame.end()
         out.blocked = replay.blocked
         if out.blocked is None and not out.timed_out:
             out.effect = replay.finish()
-        out.arguments = _named(member, args, kwargs)
+        out.arguments = self._inputs(member, args, kwargs, context.run(self._read_context))
         out.lines = frame.lines or set()
         return out
+
+    def _read_context(self) -> list[Any]:
+        return [v.get(_UNSET) for v in self.context_vars]
+
+    def _enter(self, frame: Frame, values: list[Any], decimals: decimal.Context) -> None:
+        ACTIVE.set(frame)
+        decimal.setcontext(decimals.copy())
+        for variable, value in zip(self.context_vars, values, strict=True):
+            if value is not _UNSET:
+                variable.set(value)
+
+    def _inputs(
+        self, member: Member, args: Any, kwargs: dict[str, Any], context: list[Any]
+    ) -> dict[str, Any]:
+        """Everything a call can change in place, by name."""
+        names = member.names
+        named: dict[str, Any] = {
+            names[i] if i < len(names) else f"args[{i}]": a for i, a in enumerate(args)
+        }
+        found = zip(self.context_vars, context, strict=True)
+        return named | kwargs | {f"context {c.name}": v for c, v in found if v is not _UNSET}
 
     # -- results -------------------------------------------------------------------
 
@@ -862,12 +889,6 @@ def _reset(token: Any) -> None:
     except ValueError:
         # A coroutine was closed from another context; that context never had our frame.
         pass
-
-
-def _named(member: Member, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
-    names = member.names
-    named = {names[i] if i < len(names) else f"args[{i}]": a for i, a in enumerate(args)}
-    return named | kwargs
 
 
 def _merge(into: Evidence, more: Evidence) -> None:
