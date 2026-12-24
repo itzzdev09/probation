@@ -13,37 +13,17 @@ An AI "cleaned up" four functions of a small checkout. `python demo/demo.py` rel
 change to two worker processes that share a payment provider, and shows what happens. It
 takes less than a minute and needs only `httpx`.
 
+<img src="docs/demo.png" width="740" alt="Output of the demo. The AI's version of charge() sends the payment again unless the status is 200. probation status shows subtotal as promoted, with 3,686 calls compared and none different, and charge as still in shadow, with 5,470 of 5,470 calls different. probation diffs shows why: a POST to /charges that only the new version makes. The provider received 12,412 charges for 12,412 orders, so nobody paid twice.">
+
+This is the output of a real run, cut down to one function that was promoted and one that was
+stopped. `python demo/picture.py` draws it. What happened to all four:
+
 | What the AI did | What happened |
 |---|---|
 | `subtotal`: turned a loop into a `sum()` | Promoted after 3,073 matching calls and a canary. |
 | `split_bill`: now `[round(total / people)] * people` | Never served. The shares no longer add up to the bill. |
 | `charge`: tries again unless the status is 200, but this provider answers 201 | Never served. It would have charged every order twice. The second request was caught and **not sent**. |
 | `receipt`: counts items instead of lines | Someone looked at the difference, approved it, and it was promoted. |
-
-From its output:
-
-```console
-$ probation status
-shop:subtotal
-  promoted
-  3,587 calls compared, 0 mismatched
-  mismatch rate below 0.09% (95% confidence)
-
-shop:charge
-  shadow
-  5,428 calls compared, 5,428 mismatched
-  waiting: 1 unexplained difference
-  waiting: 5 changed lines not proven
-
-$ probation diffs charge
-f0965f296f  shop:charge  x5742  unexplained
-  call POST http://127.0.0.1/charges: made by the new version only
-  with client = Client
-  with order = int (7 digits)
-  with cents = int (4 digits)
-
-The provider received 11960 charges for 11960 orders. None of them paid twice.
-```
 
 ## Results
 
