@@ -1,7 +1,7 @@
 """Runs the 26 planned changes: python -m eval.changes [names...] --seeds 1 2 3
 
 A change that few requests reach needs more of them than the usual limit:
-python -m eval.changes kinder_message --seeds 1 --requests 400000 --save rare
+python -m eval.changes kinder_message --seeds 1 --requests 1500000 --save rare
 """
 
 from __future__ import annotations

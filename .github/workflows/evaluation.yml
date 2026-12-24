@@ -16,7 +16,7 @@ jobs:
           - part: rollback
           - part: latency
           - part: rare # the one change that needs more requests than the others get
-            command: changes kinder_message --seeds 1 --requests 400000 --save rare
+            command: changes kinder_message --seeds 1 --requests 1500000 --save rare
           - part: coverage
             python: "3.14" # the projects it reads use the newest syntax
     runs-on: ubuntu-latest
