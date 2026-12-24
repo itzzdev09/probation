@@ -14,20 +14,22 @@ type FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 _FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-def strip_docstrings(node: ast.AST) -> ast.AST:
-    """A copy without docstrings, so that editing one is not a change."""
-    node = copy.deepcopy(node)
-    for item in ast.walk(node):
-        if isinstance(item, (*_FUNCTION, ast.ClassDef, ast.Module)):
-            body = item.body
-            if (
-                body
-                and isinstance(body[0], ast.Expr)
-                and isinstance(body[0].value, ast.Constant)
-                and isinstance(body[0].value.value, str)
-            ):
-                item.body = body[1:] or [ast.Pass()]
-    return node
+def strip_docstrings[N: ast.AST](node: N) -> N:
+    """A copy without docstrings, so that editing one is not a change.
+
+    Only statements are copied: no expression contains a docstring.
+    """
+    out = copy.copy(node)
+    for part in ("body", "orelse", "finalbody", "handlers", "cases"):
+        block = getattr(node, part, None)
+        if isinstance(block, list):
+            setattr(out, part, [strip_docstrings(item) for item in block])
+    if (
+        isinstance(out, (*_FUNCTION, ast.ClassDef))
+        and ast.get_docstring(out, clean=False) is not None
+    ):
+        out.body = out.body[1:] or [ast.Pass()]
+    return out
 
 
 def normal_form(node: ast.AST) -> str:
