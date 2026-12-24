@@ -62,6 +62,7 @@ CAUSES = (
     ("is a generator", r"is a generator"),
     ("has other decorators than before", r"decorators"),
     ("uses a cache", r"cache"),
+    ("is defined twice, like a property with a setter", r"more than once"),
     ("uses another library, or files or processes", r"uses |opens a file"),
     ("something else", r""),
 )
