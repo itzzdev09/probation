@@ -1,0 +1,14 @@
+# This repository uses its own action, so every pull request shows what it does.
+name: Probation plan
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./

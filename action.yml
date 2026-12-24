@@ -1,0 +1,95 @@
+name: Probation plan
+description: Comments on a pull request with the changed functions that go on probation, the ones that can't, and why.
+author: Devraj Pal
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  base:
+    description: What is running now. By default, the branch the pull request will be merged into.
+    default: ""
+  only-ai:
+    description: Only look at commits with AI markers, such as co-author trailers.
+    default: "false"
+  strict:
+    description: Fail if a changed function can't go on probation.
+    default: "false"
+  comment:
+    description: Post the plan as a comment. It is always written to the job summary.
+    default: "true"
+  token:
+    description: A token that may write to pull requests.
+    default: ${{ github.token }}
+
+outputs:
+  plan:
+    description: Path of the plan as JSON.
+    value: ${{ steps.plan.outputs.json }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      id: python
+      with:
+        python-version: "3.12"
+        update-environment: false # leave the caller's Python alone
+
+    - id: plan
+      shell: bash
+      env:
+        PY: ${{ steps.python.outputs.python-path }}
+        BASE: ${{ inputs.base }}
+        ONLY_AI: ${{ inputs.only-ai }}
+        PYTHONPATH: ${{ github.action_path }}/src
+      run: |
+        if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+          git fetch --quiet --unshallow origin "$GITHUB_SHA"
+        fi
+        if [ -z "$BASE" ]; then
+          if git rev-parse --quiet --verify 'HEAD^2' > /dev/null; then
+            BASE='HEAD^1' # GitHub checks out the merge of the pull request into its target
+          else
+            git fetch --quiet origin "$GITHUB_BASE_REF"
+            BASE="$(git merge-base FETCH_HEAD HEAD)"
+          fi
+        fi
+        options=(--base "$BASE")
+        if [ "$ONLY_AI" = true ]; then options+=(--only-ai); fi
+        "$PY" -m probation plan "${options[@]}" --format markdown > "$RUNNER_TEMP/probation.md"
+        "$PY" -m probation plan "${options[@]}" --format json > "$RUNNER_TEMP/probation.json"
+        cat "$RUNNER_TEMP/probation.md" >> "$GITHUB_STEP_SUMMARY"
+        echo "json=$RUNNER_TEMP/probation.json" >> "$GITHUB_OUTPUT"
+
+    - if: inputs.comment == 'true' && github.event.pull_request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR: ${{ github.event.pull_request.number }}
+      run: |
+        # One comment per pull request, updated on every push.
+        comments="repos/$GITHUB_REPOSITORY/issues/$PR/comments"
+        id="$(gh api --paginate "$comments" \
+          --jq '.[] | select(.body | startswith("<!-- probation-plan -->")) | .id' | head -n 1)" || id=""
+        if [ -n "$id" ]; then
+          target=(--method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id")
+        else
+          target=(--method POST "$comments")
+        fi
+        gh api --silent "${target[@]}" --field body=@"$RUNNER_TEMP/probation.md" ||
+          echo "::warning::Could not comment on the pull request. Its token may be read-only, as it is for forks. The plan is in the job summary."
+
+    - if: inputs.strict == 'true'
+      shell: bash
+      env:
+        PY: ${{ steps.python.outputs.python-path }}
+        PLAN: ${{ steps.plan.outputs.json }}
+      run: |
+        "$PY" - "$PLAN" <<'EOF'
+        import json, sys
+        plan = json.load(open(sys.argv[1], encoding="utf-8"))
+        left_out = [c["function"] for c in plan["unsupported"]] + plan["changed_values"] + plan["unparsed"]
+        if left_out:
+            sys.exit("Without probation: " + ", ".join(map(str, left_out)))
+        EOF
