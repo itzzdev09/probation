@@ -312,6 +312,25 @@ def test_annotations_that_only_type_checkers_can_evaluate(release: Callable[...,
     assert group(run, ":f").row.matched == 1
 
 
+def test_generic_functions_and_classes(release: Callable[..., Any]) -> None:
+    text = """
+        def first[T](items: list[T]) -> T: return items[0]
+        class Box[T]:
+            def __init__(self, item: T): self.item = item
+            def get(self) -> T: return self.item
+        """
+    new = text.replace("items[0]", "list(items)[0]").replace(
+        "return self.item", "return self.item or 0"
+    )
+    app, run = release(text, new)
+    assert not run.unsupported
+    assert app.first([3, 4]) == 3
+    assert app.Box(5).get() == 5
+    run.drain()
+    assert group(run, ":first").row.matched == 1
+    assert group(run, ":Box.get").row.matched == 1
+
+
 def test_an_internal_error_does_not_stop_the_application(
     release: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

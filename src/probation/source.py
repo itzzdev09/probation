@@ -291,6 +291,6 @@ def find_code(module: types.CodeType, qualname: str) -> types.CodeType | None:
             if isinstance(const, types.CodeType):
                 if const.co_qualname == qualname:
                     found = const
-                elif "<" not in const.co_name:
+                elif "<" not in const.co_name or const.co_name.startswith("<generic parameters"):
                     todo.append(const)
     return found
