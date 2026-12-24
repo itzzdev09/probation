@@ -144,8 +144,6 @@ def _shared(value: Any) -> str | None:
         return "a lock shared with live calls"
     if _is(value, queue.SimpleQueue):
         return "a queue shared with live calls"
-    if _is(value, Iterator):
-        return "an iterator shared with live calls"
     return None
 
 
@@ -197,9 +195,12 @@ def _problem(value: Any, root: bool, rules: Rules, packages: set[str]) -> str | 
     if root or _is(value, type):
         return None
     home = (value if type(value) in _CODE else type(value)).__module__
-    if home is None or home in _SAFE_C or _is_own(home, packages):
-        return None
-    return rules.refuses(home)
+    if home is not None and home not in _SAFE_C and not _is_own(home, packages):
+        refused = rules.refuses(home)
+        if refused is not None:
+            return refused
+    # Last, because proxies of every kind have a `__next__`, too.
+    return "is an iterator shared with live calls" if _is(value, Iterator) else None
 
 
 def live_effects(

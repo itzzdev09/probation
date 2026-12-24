@@ -111,6 +111,12 @@ class Lazy:
     def __getattr__(self, name: str) -> Any:
         return getattr(self.target(), name)
 
+    def __iter__(self) -> Any:
+        return iter(self.target())
+
+    def __next__(self) -> Any:
+        return next(self.target())
+
 
 class Hostile:
     __slots__ = ("unset",)
@@ -125,7 +131,9 @@ def test_looking_at_an_object_does_not_run_its_code(server: Any) -> None:
 
     lazy, hostile = Lazy(fetch), Hostile()
     effects = functools.partial(live_effects, rules=Rules(), packages={"tests"})
-    assert effects([lambda: lazy.name]) is None
+    assert (
+        effects([lambda: lazy.name]) == "reaches lazy, which is an iterator shared with live calls"
+    )
     assert effects([lambda: hostile.name]) is None
     Lazy.__module__ = "framework.local"
     try:
