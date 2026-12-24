@@ -5,8 +5,7 @@ the new version is tested on the same live calls. The new version takes over
 only after enough evidence, and is rolled back automatically if it misbehaves.
 
 This document covers what already exists, how the tool works, what can go wrong,
-and what was rejected. Measured results are in the [README](../README.md) and
-[`eval/`](../eval).
+and what was rejected. Measured results are in [EVALUATION.md](EVALUATION.md).
 
 ## 1. What already exists
 
@@ -62,6 +61,21 @@ the places where the parts interact.
                                          └────────────┴─ any time ──► ROLLED BACK
 ```
 
+### How changes are found
+
+Both commits are read from git, never checked out or imported. A function has changed
+if its *normal form* has: its syntax tree without comments, docstrings and formatting.
+The normal form is the same in every Python version, so a bundle built on 3.14 fits an
+application on 3.12. Its hash tells the runtime whether the code it finds is the code
+the bundle was built for.
+
+What a function can reach is worked out from the source: imports, annotations,
+constructors, `super()`, `with`. A method call on an object of unknown type is linked to
+every method of that name in the application. Too many links only cost coverage; a
+missing one is caught at run time. Every refusal shows the chain, and says "may call" if
+it rests on such a guess: `may call app.mail:send (through app.orders:confirm), which
+uses smtplib, which sends email`.
+
 ### How calls are intercepted
 
 At install time the function object's `__code__` is replaced by a small
@@ -106,9 +120,8 @@ hooks. So there are several layers:
 2. **Live objects.** The same check runs on the real objects behind the names,
    since a global may hold an open file, a raw connection or a lock that live calls
    wait for. Applications also create clients at startup or on first use, so the
-   check is repeated before shadow runs, as often as 5% of the time allows. The plan
-   lists the module-level objects to look at. Objects are judged by their type,
-   without running their code.
+   check is repeated before every shadow run. The plan lists the module-level objects
+   to look at. Objects are judged by their type, without running their code.
 3. **Run time, Python.** Adapters replay `httpx`, `psycopg`, clock, random and
    UUID calls. Everything else that writes is refused: an audit hook, plus patches
    on socket methods, asyncio transports, `os.write`, queues and thread starts.
