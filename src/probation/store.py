@@ -175,22 +175,26 @@ class SQLiteStore:
             )
             db.row_factory = sqlite3.Row
             try:
-                db.execute("PRAGMA journal_mode=WAL")
                 db.execute("PRAGMA synchronous=NORMAL")
-                db.executescript(_SCHEMA)
-                db.execute(
-                    "INSERT OR IGNORE INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),)
-                )
-                db.execute("INSERT OR IGNORE INTO meta VALUES ('key', ?)", (secrets.token_hex(32),))
-                found = db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()[0]
+                found = _schema(db)
+                if found is None:  # a new file; opening an existing one needs no write lock
+                    self._create(db)
+                    found = _schema(db)
             except BaseException:
                 db.close()
                 raise
-            if int(found) != SCHEMA_VERSION:
+            if found != str(SCHEMA_VERSION):
                 db.close()
                 raise StoreUnavailable(f"{self.path} has schema {found}, expected {SCHEMA_VERSION}")
             self._db, self._inode, self._version = db, self._file_id(), None
         return self._db
+
+    @staticmethod
+    def _create(db: sqlite3.Connection) -> None:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.executescript(_SCHEMA)  # every statement is safe to repeat: workers may race here
+        db.execute("INSERT OR IGNORE INTO meta VALUES ('key', ?)", (secrets.token_hex(32),))
+        db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
 
     def _file_id(self) -> tuple[int, int] | None:
         try:
@@ -505,6 +509,14 @@ class SQLiteStore:
         db.execute(
             "INSERT INTO history VALUES (?, ?, ?, ?)", (self.clock(), group, event, detail or None)
         )
+
+
+def _schema(db: sqlite3.Connection) -> str | None:
+    """The version of an existing file, or None if it hasn't been set up completely."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'meta'").fetchone():
+        return None
+    row = db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()
+    return None if row is None else str(row[0])
 
 
 def connected(rows: dict[str, GroupRow], start: str) -> list[GroupRow]:
