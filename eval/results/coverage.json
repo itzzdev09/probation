@@ -1,0 +1,113 @@
+{
+ "environment": {
+  "commit": "aeb287e",
+  "modified": false,
+  "python": "3.14.11",
+  "system": "Linux x86_64"
+ },
+ "results": [
+  {
+   "repository": "fastapi/full-stack-fastapi-template",
+   "commit": "7578e890e346fad139e34ce8900fd6b72ef7ccb1",
+   "source": "backend",
+   "about": "FastAPI, SQLModel",
+   "commits": 100,
+   "changed": 109,
+   "accepted": 22,
+   "causes": {
+    "uses SQLAlchemy, which has no adapter": 34,
+    "reads a constant or class that changed too": 13,
+    "has other decorators than before": 13,
+    "needs a name that is gone, often an import": 10,
+    "uses another library, or files or processes": 9,
+    "takes other parameters than before": 6,
+    "is a generator": 2
+   },
+   "unread_files": 0
+  },
+  {
+   "repository": "mealie-recipes/mealie",
+   "commit": "e5d804e4c64d06436fc95ff38436a9ba76a2ee31",
+   "source": ".",
+   "about": "FastAPI, SQLAlchemy",
+   "commits": 100,
+   "changed": 635,
+   "accepted": 49,
+   "causes": {
+    "has other decorators than before": 144,
+    "reads a constant or class that changed too": 129,
+    "needs a name that is gone, often an import": 112,
+    "uses SQLAlchemy, which has no adapter": 94,
+    "uses another library, or files or processes": 32,
+    "uses a cache": 25,
+    "takes other parameters than before": 24,
+    "something else": 19,
+    "is a generator": 7
+   },
+   "unread_files": 0
+  },
+  {
+   "repository": "Netflix/dispatch",
+   "commit": "dd2837e82a0bf5565b1b4b4b91ea30b7262d4061",
+   "source": "src",
+   "about": "FastAPI, SQLAlchemy",
+   "commits": 100,
+   "changed": 786,
+   "accepted": 116,
+   "causes": {
+    "uses SQLAlchemy, which has no adapter": 258,
+    "uses another library, or files or processes": 157,
+    "needs a name that is gone, often an import": 85,
+    "reads a constant or class that changed too": 80,
+    "something else": 35,
+    "has other decorators than before": 34,
+    "takes other parameters than before": 16,
+    "is defined twice, like a property with a setter": 2,
+    "is a generator": 2,
+    "uses a cache": 1
+   },
+   "unread_files": 0
+  },
+  {
+   "repository": "pypi/warehouse",
+   "commit": "7dc151045aed016c70239bed93aee5b565e17406",
+   "source": ".",
+   "about": "Pyramid, SQLAlchemy",
+   "commits": 100,
+   "changed": 204,
+   "accepted": 17,
+   "causes": {
+    "uses another library, or files or processes": 113,
+    "takes other parameters than before": 21,
+    "needs a name that is gone, often an import": 16,
+    "has other decorators than before": 13,
+    "reads a constant or class that changed too": 11,
+    "uses SQLAlchemy, which has no adapter": 7,
+    "is a generator": 3,
+    "uses a cache": 2,
+    "is defined twice, like a property with a setter": 1
+   },
+   "unread_files": 0
+  },
+  {
+   "repository": "encode/httpx",
+   "commit": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+   "source": ".",
+   "about": "a library",
+   "commits": 100,
+   "changed": 413,
+   "accepted": 128,
+   "causes": {
+    "uses another library, or files or processes": 103,
+    "reads a constant or class that changed too": 69,
+    "takes other parameters than before": 48,
+    "needs a name that is gone, often an import": 27,
+    "is a generator": 23,
+    "is defined twice, like a property with a setter": 7,
+    "something else": 7,
+    "has other decorators than before": 1
+   },
+   "unread_files": 0
+  }
+ ]
+}

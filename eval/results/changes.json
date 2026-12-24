@@ -1,0 +1,3346 @@
+{
+ "environment": {
+  "commit": "aeb287e",
+  "modified": false,
+  "python": "3.12.16",
+  "system": "Linux x86_64"
+ },
+ "seeds": [
+  1,
+  2,
+  3
+ ],
+ "max_requests": 15000,
+ "results": [
+  {
+   "name": "rounding",
+   "seed": 1,
+   "outcome": "blocked",
+   "requests": 600,
+   "compared": 542,
+   "first_difference_at": 122,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: smaller, within 1%",
+     "count": 7,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "smaller, within 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about -0.01"
+       }
+      ],
+      "input": {
+       "amount": "Decimal (3 digits, 2 places)",
+       "percent": "Decimal (2 digits, 2 places)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.2
+  },
+  {
+   "name": "rounding",
+   "seed": 2,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 461,
+   "first_difference_at": 21,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: smaller, within 1%",
+     "count": 2,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "smaller, within 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about -0.01"
+       }
+      ],
+      "input": {
+       "amount": "Decimal (2 digits, 2 places)",
+       "percent": "Decimal (2 digits, 2 places)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.0
+  },
+  {
+   "name": "rounding",
+   "seed": 3,
+   "outcome": "blocked",
+   "requests": 900,
+   "compared": 821,
+   "first_difference_at": 375,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: smaller, within 1%",
+     "count": 2,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "smaller, within 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about -0.01"
+       }
+      ],
+      "input": {
+       "amount": "Decimal (3 digits, 2 places)",
+       "percent": "Decimal (2 digits, 2 places)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.9
+  },
+  {
+   "name": "time_zone",
+   "seed": 1,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 5394,
+   "first_difference_at": 188,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: different text",
+     "count": 23,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "different text",
+        "old": "str of 7 (#c55d3d)",
+        "new": "str of 7 (#7480f5)"
+       }
+      ],
+      "input": {
+       "issued_at": "datetime (with time zone)",
+       "zone": "str of 12 (#8c883e)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.2
+  },
+  {
+   "name": "time_zone",
+   "seed": 2,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 5095,
+   "first_difference_at": 7,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: different text",
+     "count": 29,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "different text",
+        "old": "str of 7 (#6c149f)",
+        "new": "str of 7 (#4a682b)"
+       }
+      ],
+      "input": {
+       "issued_at": "datetime (with time zone)",
+       "zone": "str of 12 (#1fc9a1)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.2
+  },
+  {
+   "name": "time_zone",
+   "seed": 3,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 4533,
+   "first_difference_at": 168,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: different text",
+     "count": 31,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "different text",
+        "old": "str of 7 (#1ca18c)",
+        "new": "str of 7 (#2550db)"
+       }
+      ],
+      "input": {
+       "issued_at": "datetime (with time zone)",
+       "zone": "str of 12 (#5402e6)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.1
+  },
+  {
+   "name": "pagination",
+   "seed": 1,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 460,
+   "first_difference_at": 3,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result['more']: False became True",
+     "count": 3,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result['more']",
+        "what": "False became True",
+        "old": "False",
+        "new": "True"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "customer_id": "int (3 digits)",
+       "page": "int (1 digit)",
+       "size": "int (2 digits)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 1.8
+  },
+  {
+   "name": "pagination",
+   "seed": 2,
+   "outcome": "blocked",
+   "requests": 550,
+   "compared": 518,
+   "first_difference_at": 56,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result['more']: False became True",
+     "count": 3,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result['more']",
+        "what": "False became True",
+        "old": "False",
+        "new": "True"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "customer_id": "int (3 digits)",
+       "page": "int (1 digit)",
+       "size": "int (2 digits)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 1.9
+  },
+  {
+   "name": "pagination",
+   "seed": 3,
+   "outcome": "blocked",
+   "requests": 1550,
+   "compared": 1456,
+   "first_difference_at": 1009,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result['more']: False became True",
+     "count": 4,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result['more']",
+        "what": "False became True",
+        "old": "False",
+        "new": "True"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "customer_id": "int (3 digits)",
+       "page": "int (1 digit)",
+       "size": "int (2 digits)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 4.2
+  },
+  {
+   "name": "swallowed_error",
+   "seed": 1,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 223,
+   "first_difference_at": 19,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call postgres: INSERT INTO payments (invoice_id, amount, provider_id, created_at) VALUES (%s, %s, %s, %s): made by the new version only",
+     "count": 13,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call postgres: INSERT INTO payments (invoice_id, amount, provider_id, created_at) VALUES (%s, %s, %s, %s)",
+        "what": "made by the new version only"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "client": "Client",
+       "invoice_id": "int (4 digits)",
+       "currency": "str of 3 (#8fcd04)",
+       "card": "str of 12 (#d592ec)"
+      }
+     }
+    }
+   ],
+   "unproven": [
+    "billing.payments:pay_invoice:40",
+    "billing.payments:pay_invoice:41",
+    "billing.payments:pay_invoice:42"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.5
+  },
+  {
+   "name": "swallowed_error",
+   "seed": 2,
+   "outcome": "blocked",
+   "requests": 750,
+   "compared": 329,
+   "first_difference_at": 128,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call postgres: INSERT INTO payments (invoice_id, amount, provider_id, created_at) VALUES (%s, %s, %s, %s): made by the new version only",
+     "count": 8,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call postgres: INSERT INTO payments (invoice_id, amount, provider_id, created_at) VALUES (%s, %s, %s, %s)",
+        "what": "made by the new version only"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "client": "Client",
+       "invoice_id": "int (4 digits)",
+       "currency": "str of 3 (#5ac031)",
+       "card": "str of 12 (#5dce2a)"
+      }
+     }
+    }
+   ],
+   "unproven": [
+    "billing.payments:pay_invoice:40",
+    "billing.payments:pay_invoice:41",
+    "billing.payments:pay_invoice:42"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 3.3
+  },
+  {
+   "name": "swallowed_error",
+   "seed": 3,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 214,
+   "first_difference_at": 2,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call postgres: INSERT INTO payments (invoice_id, amount, provider_id, created_at) VALUES (%s, %s, %s, %s): made by the new version only",
+     "count": 10,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call postgres: INSERT INTO payments (invoice_id, amount, provider_id, created_at) VALUES (%s, %s, %s, %s)",
+        "what": "made by the new version only"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "client": "Client",
+       "invoice_id": "int (4 digits)",
+       "currency": "str of 3 (#aeb673)",
+       "card": "str of 12 (#398993)"
+      }
+     }
+    }
+   ],
+   "unproven": [
+    "billing.payments:pay_invoice:40",
+    "billing.payments:pay_invoice:41",
+    "billing.payments:pay_invoice:42"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.4
+  },
+  {
+   "name": "mutated_input",
+   "seed": 1,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 450,
+   "first_difference_at": 2,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, by more than 1%; arguments['items'][*]['price']: smaller, by more than 1%; arguments['items'][*]['quantity']: larger, by more than 1%; arguments['items'][*]['quantity']: smaller, by more than 1%",
+     "count": 261,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#5b5918)",
+        "new": "str of 7 (#d005c3)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "smaller, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about -1"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (3 digits, 2 places)",
+        "by": "about +1e+02"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#d005c3)",
+        "new": "str of 7 (#5b5918)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "larger, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about +1"
+       }
+      ],
+      "input": {
+       "items": "list of 2, first: {name: str of 7 (#5b5918), price: Decimal (2 digits, 2 places), quantity: int (1 digit)}",
+       "percent": "Decimal (1 digit, 0 places)"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, by more than 1%; arguments['items'][*]['price']: smaller, by more than 1%; result[*][*]['amount']: larger, by more than 1%; result[*][*]['amount']: smaller, by more than 1%",
+     "count": 16,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#622269)",
+        "new": "str of 6 (#c045e1)"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "smaller, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about -8"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 6 (#c045e1)",
+        "new": "str of 7 (#622269)"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about +8"
+       },
+       {
+        "where": "arguments['items'][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#622269)",
+        "new": "str of 6 (#c045e1)"
+       }
+      ],
+      "input": {
+       "items": "list of 2, first: {name: str of 7 (#622269), price: Decimal (2 digits, 2 places), quantity: int (1 digit)}",
+       "percent": "Decimal (2 digits, 2 places)"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, by more than 1%; arguments['items'][*]['price']: smaller, by more than 1%; arguments['items'][*]['price']: smaller, within 1%; arguments['items'][*]['quantity']: larger, by more than 1%",
+     "count": 6,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 4 (#2f55d4)",
+        "new": "str of 6 (#c045e1)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "smaller, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about -1"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "smaller, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about -2e+01"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#d005c3)",
+        "new": "str of 4 (#2f55d4)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "larger, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about +2"
+       }
+      ],
+      "input": {
+       "items": "list of 4, first: {name: str of 4 (#2f55d4), price: Decimal (2 digits, 2 places), quantity: int (1 digit)}",
+       "percent": "Decimal (1 digit, 0 places)"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, by more than 1%; arguments['items'][*]['price']: larger, within 1%; arguments['items'][*]['price']: smaller, by more than 1%; arguments['items'][*]['quantity']: larger, by more than 1%",
+     "count": 2,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#5b5918)",
+        "new": "str of 5 (#299989)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "larger, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about +2"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (1 digit, 2 places)",
+        "new": "Decimal (3 digits, 2 places)",
+        "by": "about +4e+02"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 5 (#299989)",
+        "new": "str of 7 (#d005c3)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "larger, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about +1"
+       }
+      ],
+      "input": {
+       "items": "list of 3, first: {name: str of 7 (#5b5918), price: Decimal (1 digit, 1 places), quantity: int (1 digit)}",
+       "percent": "Decimal (1 digit, 0 places)"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, within 1%; arguments['items'][*]['price']: smaller, within 1%; arguments['items'][*]['quantity']: larger, by more than 1%; arguments['items'][*]['quantity']: smaller, by more than 1%",
+     "count": 1,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#d005c3)",
+        "new": "str of 7 (#622269)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "larger, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about +2"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (3 digits, 2 places)",
+        "new": "Decimal (3 digits, 2 places)",
+        "by": "about +2e+02"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#622269)",
+        "new": "str of 7 (#d005c3)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "smaller, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about -2"
+       }
+      ],
+      "input": {
+       "items": "list of 3, first: {name: str of 7 (#d005c3), price: Decimal (2 digits, 0 places), quantity: int (1 digit)}",
+       "percent": "Decimal (1 digit, 0 places)"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, by more than 1%; arguments['items'][*]['price']: larger, within 1%; arguments['items'][*]['price']: smaller, by more than 1%; arguments['items'][*]['price']: smaller, within 1%",
+     "count": 1,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#5b5918)",
+        "new": "str of 4 (#2f55d4)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "larger, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about +4"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about +6e+01"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#5b5918)",
+        "new": "str of 5 (#299989)"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (3 digits, 2 places)",
+        "by": "about +1e+02"
+       }
+      ],
+      "input": {
+       "items": "list of 4, first: {name: str of 7 (#5b5918), price: Decimal (2 digits, 0 places), quantity: int (1 digit)}",
+       "percent": "Decimal (1 digit, 0 places)"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, was zero; arguments['items'][*]['price']: smaller, by more than 1%; arguments['items'][*]['quantity']: larger, by more than 1%; arguments['items'][*]['quantity']: smaller, by more than 1%",
+     "count": 1,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#5b5918)",
+        "new": "str of 7 (#622269)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "larger, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about +1"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, was zero",
+        "old": "Decimal 0",
+        "new": "Decimal (3 digits, 2 places)",
+        "by": "about +2e+02"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#622269)",
+        "new": "str of 7 (#5b5918)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "smaller, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about -1"
+       }
+      ],
+      "input": {
+       "items": "list of 3, first: {name: str of 4 (#2f55d4), price: Decimal (2 digits, 0 places), quantity: int (1 digit)}",
+       "percent": "Decimal (1 digit, 0 places)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.0
+  },
+  {
+   "name": "mutated_input",
+   "seed": 2,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 461,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, by more than 1%; arguments['items'][*]['price']: smaller, by more than 1%; arguments['items'][*]['quantity']: larger, by more than 1%; arguments['items'][*]['quantity']: smaller, by more than 1%",
+     "count": 273,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#e2cd0c)",
+        "new": "str of 6 (#a33b13)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "smaller, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about -1"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "smaller, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about -9"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 6 (#a33b13)",
+        "new": "str of 7 (#e2cd0c)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "larger, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about +1"
+       }
+      ],
+      "input": {
+       "items": "list of 2, first: {name: str of 7 (#e2cd0c), price: Decimal (2 digits, 2 places), quantity: int (1 digit)}",
+       "percent": "Decimal (2 digits, 2 places)"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, by more than 1%; arguments['items'][*]['price']: smaller, by more than 1%; result[*][*]['amount']: larger, by more than 1%; result[*][*]['amount']: smaller, by more than 1%",
+     "count": 21,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#e2cd0c)",
+        "new": "str of 6 (#a33b13)"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "smaller, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about -3e+01"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 6 (#a33b13)",
+        "new": "str of 7 (#e2cd0c)"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about +3e+01"
+       },
+       {
+        "where": "arguments['items'][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#e2cd0c)",
+        "new": "str of 6 (#a33b13)"
+       }
+      ],
+      "input": {
+       "items": "list of 2, first: {name: str of 7 (#e2cd0c), price: Decimal (2 digits, 1 places), quantity: int (1 digit)}",
+       "percent": "Decimal (1 digit, 0 places)"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, by more than 1%; arguments['items'][*]['price']: larger, within 1%; arguments['items'][*]['price']: smaller, by more than 1%; arguments['items'][*]['price']: smaller, within 1%",
+     "count": 2,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#92898e)",
+        "new": "str of 6 (#a33b13)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "smaller, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about -1"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (4 digits, 2 places)",
+        "by": "about +1e+03"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#92898e)",
+        "new": "str of 5 (#0b65c9)"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "smaller, within 1%",
+        "old": "Decimal (3 digits, 2 places)",
+        "new": "Decimal (3 digits, 2 places)",
+        "by": "about -0.1"
+       }
+      ],
+      "input": {
+       "items": "list of 5, first: {name: str of 7 (#92898e), price: Decimal (2 digits, 1 places), quantity: int (1 digit)}",
+       "percent": "Decimal 0"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, within 1%; arguments['items'][*]['price']: smaller, within 1%; arguments['items'][*]['quantity']: larger, by more than 1%; arguments['items'][*]['quantity']: smaller, by more than 1%",
+     "count": 1,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#92898e)",
+        "new": "str of 6 (#a33b13)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "smaller, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about -2"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "smaller, by more than 1%",
+        "old": "Decimal (3 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about -6e+01"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 6 (#a33b13)",
+        "new": "str of 7 (#92898e)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "larger, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about +2"
+       }
+      ],
+      "input": {
+       "items": "list of 3, first: {name: str of 6 (#a33b13), price: Decimal (1 digit, 1 places), quantity: int (1 digit)}",
+       "percent": "Decimal (1 digit, 0 places)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 1.9
+  },
+  {
+   "name": "mutated_input",
+   "seed": 3,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 459,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, by more than 1%; arguments['items'][*]['price']: smaller, by more than 1%; arguments['items'][*]['quantity']: larger, by more than 1%; arguments['items'][*]['quantity']: smaller, by more than 1%",
+     "count": 248,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#370996)",
+        "new": "str of 6 (#412fd7)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "larger, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about +4"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (3 digits, 2 places)",
+        "by": "about +7e+02"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 6 (#412fd7)",
+        "new": "str of 7 (#370996)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "smaller, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about -4"
+       }
+      ],
+      "input": {
+       "items": "list of 2, first: {name: str of 7 (#370996), price: Decimal (2 digits, 2 places), quantity: int (1 digit)}",
+       "percent": "Decimal (2 digits, 2 places)"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, by more than 1%; arguments['items'][*]['price']: smaller, by more than 1%; result[*][*]['amount']: larger, by more than 1%; result[*][*]['amount']: smaller, by more than 1%",
+     "count": 31,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#370996)",
+        "new": "str of 5 (#85caed)"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about +5e+01"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 5 (#85caed)",
+        "new": "str of 7 (#370996)"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "smaller, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about -5e+01"
+       },
+       {
+        "where": "arguments['items'][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#370996)",
+        "new": "str of 5 (#85caed)"
+       }
+      ],
+      "input": {
+       "items": "list of 2, first: {name: str of 7 (#370996), price: Decimal (2 digits, 0 places), quantity: int (1 digit)}",
+       "percent": "Decimal (1 digit, 0 places)"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, by more than 1%; arguments['items'][*]['price']: larger, within 1%; arguments['items'][*]['price']: smaller, by more than 1%; arguments['items'][*]['quantity']: larger, by more than 1%",
+     "count": 3,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#370996)",
+        "new": "str of 6 (#412fd7)"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (3 digits, 2 places)",
+        "by": "about +7e+01"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "smaller, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about -3"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "smaller, by more than 1%",
+        "old": "Decimal (3 digits, 2 places)",
+        "new": "Decimal (1 digit, 2 places)",
+        "by": "about -1e+02"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#9cd93d)",
+        "new": "str of 5 (#85caed)"
+       }
+      ],
+      "input": {
+       "items": "list of 5, first: {name: str of 7 (#370996), price: Decimal (2 digits, 0 places), quantity: int (1 digit)}",
+       "percent": "Decimal (2 digits, 2 places)"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, within 1%; arguments['items'][*]['price']: smaller, within 1%; arguments['items'][*]['quantity']: larger, by more than 1%; arguments['items'][*]['quantity']: smaller, by more than 1%",
+     "count": 1,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#9cd93d)",
+        "new": "str of 6 (#412fd7)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "larger, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about +2"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about +5e+01"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 6 (#412fd7)",
+        "new": "str of 7 (#9cd93d)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "smaller, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about -2"
+       }
+      ],
+      "input": {
+       "items": "list of 2, first: {name: str of 7 (#9cd93d), price: Decimal (2 digits, 2 places), quantity: int (1 digit)}",
+       "percent": "Decimal (1 digit, 0 places)"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, within 1%; arguments['items'][*]['price']: smaller, within 1%; result[*][*]['amount']: larger, within 1%; result[*][*]['amount']: smaller, within 1%",
+     "count": 1,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 5 (#85caed)",
+        "new": "str of 6 (#412fd7)"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, within 1%",
+        "old": "Decimal (3 digits, 2 places)",
+        "new": "Decimal (3 digits, 2 places)",
+        "by": "about +0.2"
+       },
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 6 (#412fd7)",
+        "new": "str of 5 (#85caed)"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "smaller, within 1%",
+        "old": "Decimal (3 digits, 2 places)",
+        "new": "Decimal (3 digits, 2 places)",
+        "by": "about -0.2"
+       },
+       {
+        "where": "arguments['items'][*]['name']",
+        "what": "different text",
+        "old": "str of 5 (#85caed)",
+        "new": "str of 6 (#412fd7)"
+       }
+      ],
+      "input": {
+       "items": "list of 4, first: {name: str of 5 (#85caed), price: Decimal (2 digits, 2 places), quantity: int (1 digit)}",
+       "percent": "Decimal (1 digit, 0 places)"
+      }
+     }
+    },
+    {
+     "summary": "arguments['items'][*]['name']: different text; arguments['items'][*]['price']: larger, by more than 1%; arguments['items'][*]['price']: smaller, by more than 1%; arguments['items'][*]['price']: smaller, within 1%; arguments['items'][*]['quantity']: larger, by more than 1%",
+     "count": 1,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result[*][*]['name']",
+        "what": "different text",
+        "old": "str of 7 (#de8cc4)",
+        "new": "str of 4 (#ba928b)"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "smaller, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about -2"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "smaller, by more than 1%",
+        "old": "Decimal (3 digits, 2 places)",
+        "new": "Decimal (2 digits, 2 places)",
+        "by": "about -9e+01"
+       },
+       {
+        "where": "result[*][*]['quantity']",
+        "what": "larger, by more than 1%",
+        "old": "int (1 digit)",
+        "new": "int (1 digit)",
+        "by": "about +1"
+       },
+       {
+        "where": "result[*][*]['amount']",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (2 digits, 2 places)",
+        "new": "Decimal (3 digits, 2 places)",
+        "by": "about +2e+02"
+       }
+      ],
+      "input": {
+       "items": "list of 5, first: {name: str of 6 (#412fd7), price: Decimal (2 digits, 2 places), quantity: int (1 digit)}",
+       "percent": "Decimal (1 digit, 0 places)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.0
+  },
+  {
+   "name": "changed_default",
+   "seed": 1,
+   "outcome": "blocked",
+   "requests": 600,
+   "compared": 563,
+   "first_difference_at": 124,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: smaller, by more than 1%",
+     "count": 4,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "smaller, by more than 1%",
+        "old": "Decimal (1 digit, 2 places)",
+        "new": "Decimal 0",
+        "by": "about -0.7"
+       }
+      ],
+      "input": {
+       "balance": "Decimal (2 digits, 2 places)",
+       "due_on": "date",
+       "today": "date"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 1.9
+  },
+  {
+   "name": "changed_default",
+   "seed": 2,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 467,
+   "first_difference_at": 29,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: smaller, by more than 1%",
+     "count": 5,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "smaller, by more than 1%",
+        "old": "Decimal (1 digit, 2 places)",
+        "new": "Decimal (1 digit, 2 places)",
+        "by": "about -0.3"
+       }
+      ],
+      "input": {
+       "balance": "Decimal (2 digits, 2 places)",
+       "due_on": "date",
+       "today": "date"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 1.6
+  },
+  {
+   "name": "changed_default",
+   "seed": 3,
+   "outcome": "blocked",
+   "requests": 700,
+   "compared": 642,
+   "first_difference_at": 191,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: smaller, by more than 1%",
+     "count": 6,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "smaller, by more than 1%",
+        "old": "Decimal (1 digit, 2 places)",
+        "new": "Decimal (1 digit, 2 places)",
+        "by": "about -0.4"
+       }
+      ],
+      "input": {
+       "balance": "Decimal (2 digits, 2 places)",
+       "due_on": "date",
+       "today": "date"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.0
+  },
+  {
+   "name": "charged_twice",
+   "seed": 1,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 223,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call POST http://127.0.0.1/charges: made by the new version only",
+     "count": 223,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call POST http://127.0.0.1/charges",
+        "what": "made by the new version only"
+       }
+      ],
+      "input": {
+       "client": "Client",
+       "invoice_id": "int (4 digits)",
+       "amount": "Decimal (3 digits, 2 places)",
+       "currency": "str of 3 (#47834c)",
+       "card": "str of 6 (#3ba17e)"
+      }
+     }
+    }
+   ],
+   "unproven": [
+    "billing.payments:charge_card:25",
+    "billing.payments:charge_card:26",
+    "billing.payments:charge_card:27",
+    "billing.payments:charge_card:28"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.4
+  },
+  {
+   "name": "charged_twice",
+   "seed": 2,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 217,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call POST http://127.0.0.1/charges: made by the new version only",
+     "count": 215,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call POST http://127.0.0.1/charges",
+        "what": "made by the new version only"
+       }
+      ],
+      "input": {
+       "client": "Client",
+       "invoice_id": "int (4 digits)",
+       "amount": "Decimal (3 digits, 2 places)",
+       "currency": "str of 3 (#cb937a)",
+       "card": "str of 6 (#3405d6)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.3
+  },
+  {
+   "name": "charged_twice",
+   "seed": 3,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 214,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call POST http://127.0.0.1/charges: made by the new version only",
+     "count": 214,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call POST http://127.0.0.1/charges",
+        "what": "made by the new version only"
+       }
+      ],
+      "input": {
+       "client": "Client",
+       "invoice_id": "int (4 digits)",
+       "amount": "Decimal (2 digits, 2 places)",
+       "currency": "str of 3 (#ef0ace)",
+       "card": "str of 6 (#fa9481)"
+      }
+     }
+    }
+   ],
+   "unproven": [
+    "billing.payments:charge_card:25",
+    "billing.payments:charge_card:26",
+    "billing.payments:charge_card:27",
+    "billing.payments:charge_card:28"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.2
+  },
+  {
+   "name": "query_per_row",
+   "seed": 1,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 443,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call postgres: SELECT * FROM customers WHERE id = %s: made by the new version only",
+     "count": 443,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call postgres: SELECT * FROM customers WHERE id = %s",
+        "what": "made by the new version only"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "customer_ids": "list of 1, first: int (3 digits)"
+      }
+     }
+    }
+   ],
+   "unproven": [
+    "billing.customers:summary:20",
+    "billing.customers:summary:21",
+    "billing.customers:summary:22",
+    "billing.customers:summary:23",
+    "billing.customers:summary:29"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.9
+  },
+  {
+   "name": "query_per_row",
+   "seed": 2,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 459,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call postgres: SELECT * FROM customers WHERE id = %s: made by the new version only",
+     "count": 459,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call postgres: SELECT * FROM customers WHERE id = %s",
+        "what": "made by the new version only"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "customer_ids": "list of 1, first: int (3 digits)"
+      }
+     }
+    }
+   ],
+   "unproven": [
+    "billing.customers:summary:20",
+    "billing.customers:summary:21",
+    "billing.customers:summary:22",
+    "billing.customers:summary:23",
+    "billing.customers:summary:29"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.9
+  },
+  {
+   "name": "query_per_row",
+   "seed": 3,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 445,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call postgres: SELECT * FROM customers WHERE id = %s: made by the new version only",
+     "count": 445,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call postgres: SELECT * FROM customers WHERE id = %s",
+        "what": "made by the new version only"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "customer_ids": "list of 1, first: int (2 digits)"
+      }
+     }
+    }
+   ],
+   "unproven": [
+    "billing.customers:summary:20",
+    "billing.customers:summary:21",
+    "billing.customers:summary:22",
+    "billing.customers:summary:23",
+    "billing.customers:summary:29"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.8
+  },
+  {
+   "name": "zero_is_not_missing",
+   "seed": 1,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 450,
+   "first_difference_at": 43,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: larger, was zero",
+     "count": 16,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "larger, was zero",
+        "old": "Decimal 0",
+        "new": "Decimal (1 digit, 0 places)",
+        "by": "about +5"
+       }
+      ],
+      "input": {
+       "customer": "{id: int (3 digits), name: str of 12 (#cd8e66), zone: str of 13 (#3e14b4), currency: str of 3 (#e9b76e), tax_percent: Decimal (1 digit, 2 places), discount_percent: Decimal 0}"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 1.8
+  },
+  {
+   "name": "zero_is_not_missing",
+   "seed": 2,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 461,
+   "first_difference_at": 44,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: larger, was zero",
+     "count": 20,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "larger, was zero",
+        "old": "Decimal 0",
+        "new": "Decimal (1 digit, 0 places)",
+        "by": "about +5"
+       }
+      ],
+      "input": {
+       "customer": "{id: int (3 digits), name: str of 12 (#9ae5e2), zone: str of 12 (#b83fa3), currency: str of 3 (#04d978), tax_percent: Decimal (2 digits, 2 places), discount_percent: Decimal 0}"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 1.7
+  },
+  {
+   "name": "zero_is_not_missing",
+   "seed": 3,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 459,
+   "first_difference_at": 8,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: larger, was zero",
+     "count": 21,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "larger, was zero",
+        "old": "Decimal 0",
+        "new": "Decimal (1 digit, 0 places)",
+        "by": "about +5"
+       }
+      ],
+      "input": {
+       "customer": "{id: int (3 digits), name: str of 12 (#646493), zone: str of 13 (#af5561), currency: str of 3 (#1b68a5), tax_percent: Decimal (2 digits, 2 places), discount_percent: Decimal 0}"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 1.6
+  },
+  {
+   "name": "float_cents",
+   "seed": 1,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 223,
+   "first_difference_at": 11,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: smaller, within 1%",
+     "count": 12,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "smaller, within 1%",
+        "old": "int (5 digits)",
+        "new": "int (5 digits)",
+        "by": "about -1"
+       }
+      ],
+      "input": {
+       "amount": "Decimal (3 digits, 2 places)",
+       "currency": "str of 3 (#55d8e2)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.1
+  },
+  {
+   "name": "float_cents",
+   "seed": 2,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 217,
+   "first_difference_at": 2,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: smaller, within 1%",
+     "count": 11,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "smaller, within 1%",
+        "old": "int (5 digits)",
+        "new": "int (5 digits)",
+        "by": "about -1"
+       }
+      ],
+      "input": {
+       "amount": "Decimal (3 digits, 2 places)",
+       "currency": "str of 3 (#5394f1)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.1
+  },
+  {
+   "name": "float_cents",
+   "seed": 3,
+   "outcome": "blocked",
+   "requests": 600,
+   "compared": 255,
+   "first_difference_at": 44,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "result: smaller, within 1%",
+     "count": 13,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "smaller, within 1%",
+        "old": "int (5 digits)",
+        "new": "int (5 digits)",
+        "by": "about -1"
+       }
+      ],
+      "input": {
+       "amount": "Decimal (3 digits, 2 places)",
+       "currency": "str of 3 (#5e08df)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.3
+  },
+  {
+   "name": "new_key_per_attempt",
+   "seed": 1,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 223,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call random draw urandom: made by the new version only",
+     "count": 223,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call random draw urandom",
+        "what": "made by the new version only"
+       }
+      ],
+      "input": {
+       "client": "Client",
+       "invoice_id": "int (4 digits)",
+       "amount": "Decimal (3 digits, 2 places)",
+       "currency": "str of 3 (#f7052a)",
+       "card": "str of 6 (#b1a9ac)"
+      }
+     }
+    }
+   ],
+   "unproven": [
+    "billing.payments:charge_card:24",
+    "billing.payments:charge_card:25"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.2
+  },
+  {
+   "name": "new_key_per_attempt",
+   "seed": 2,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 217,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call random draw urandom: made by the new version only",
+     "count": 217,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call random draw urandom",
+        "what": "made by the new version only"
+       }
+      ],
+      "input": {
+       "client": "Client",
+       "invoice_id": "int (4 digits)",
+       "amount": "Decimal (3 digits, 2 places)",
+       "currency": "str of 3 (#f7e13b)",
+       "card": "str of 6 (#e405a5)"
+      }
+     }
+    }
+   ],
+   "unproven": [
+    "billing.payments:charge_card:24",
+    "billing.payments:charge_card:25"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.2
+  },
+  {
+   "name": "new_key_per_attempt",
+   "seed": 3,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 214,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call random draw urandom: made by the new version only",
+     "count": 214,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call random draw urandom",
+        "what": "made by the new version only"
+       }
+      ],
+      "input": {
+       "client": "Client",
+       "invoice_id": "int (4 digits)",
+       "amount": "Decimal (2 digits, 2 places)",
+       "currency": "str of 3 (#38599f)",
+       "card": "str of 6 (#014d28)"
+      }
+     }
+    }
+   ],
+   "unproven": [
+    "billing.payments:charge_card:24",
+    "billing.payments:charge_card:25"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.2
+  },
+  {
+   "name": "wrong_day",
+   "seed": 1,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 452,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call GET http://127.0.0.1/rates/* [*][*][*]: different text",
+     "count": 300,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call GET http://127.0.0.1/rates/* [*][*][*]",
+        "what": "different text",
+        "old": "str of 10 (#d03515)",
+        "new": "str of 10 (#f31aaa)"
+       }
+      ],
+      "input": {
+       "client": "AsyncClient",
+       "amount": "Decimal (2 digits, 2 places)",
+       "currency": "str of 3 (#5ab7aa)",
+       "day": "date"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 1.9
+  },
+  {
+   "name": "wrong_day",
+   "seed": 2,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 458,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call GET http://127.0.0.1/rates/* [*][*][*]: different text",
+     "count": 331,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call GET http://127.0.0.1/rates/* [*][*][*]",
+        "what": "different text",
+        "old": "str of 10 (#3d69d5)",
+        "new": "str of 10 (#6ab6b3)"
+       }
+      ],
+      "input": {
+       "client": "AsyncClient",
+       "amount": "Decimal (2 digits, 1 places)",
+       "currency": "str of 3 (#9b583c)",
+       "day": "date"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 2.0
+  },
+  {
+   "name": "wrong_day",
+   "seed": 3,
+   "outcome": "blocked",
+   "requests": 500,
+   "compared": 442,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [
+    {
+     "summary": "call GET http://127.0.0.1/rates/* [*][*][*]: different text",
+     "count": 289,
+     "approved": false,
+     "example": {
+      "differences": [
+       {
+        "where": "call GET http://127.0.0.1/rates/* [*][*][*]",
+        "what": "different text",
+        "old": "str of 10 (#d9ea74)",
+        "new": "str of 10 (#6f94a0)"
+       }
+      ],
+      "input": {
+       "client": "AsyncClient",
+       "amount": "Decimal (2 digits, 2 places)",
+       "currency": "str of 3 (#b9c732)",
+       "day": "date"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 1.9
+  },
+  {
+   "name": "quadratic_loop",
+   "seed": 1,
+   "outcome": "rolled back",
+   "requests": 4700,
+   "compared": 3167,
+   "first_difference_at": null,
+   "canary_calls": 78,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": "canary calls are slower than the old version's 95th percentile",
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 54.9
+  },
+  {
+   "name": "quadratic_loop",
+   "seed": 2,
+   "outcome": "rolled back",
+   "requests": 4000,
+   "compared": 3125,
+   "first_difference_at": null,
+   "canary_calls": 28,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": "canary calls are slower than the old version's 95th percentile",
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 51.9
+  },
+  {
+   "name": "quadratic_loop",
+   "seed": 3,
+   "outcome": "rolled back",
+   "requests": 3700,
+   "compared": 3116,
+   "first_difference_at": null,
+   "canary_calls": 15,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": "canary calls are slower than the old version's 95th percentile",
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 51.9
+  },
+  {
+   "name": "speculative_branch",
+   "seed": 1,
+   "outcome": "unproven",
+   "requests": 4850,
+   "compared": 4421,
+   "first_difference_at": null,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [
+    "billing.money:tax_for:16"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 11.7
+  },
+  {
+   "name": "speculative_branch",
+   "seed": 2,
+   "outcome": "unproven",
+   "requests": 4800,
+   "compared": 4422,
+   "first_difference_at": null,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [
+    "billing.money:tax_for:16"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 11.7
+  },
+  {
+   "name": "speculative_branch",
+   "seed": 3,
+   "outcome": "unproven",
+   "requests": 4850,
+   "compared": 4457,
+   "first_difference_at": null,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [
+    "billing.money:tax_for:16"
+   ],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 11.9
+  },
+  {
+   "name": "unseen_currency",
+   "seed": 1,
+   "outcome": "promoted",
+   "requests": 12500,
+   "compared": 3378,
+   "first_difference_at": null,
+   "canary_calls": 305,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 36.3
+  },
+  {
+   "name": "unseen_currency",
+   "seed": 2,
+   "outcome": "promoted",
+   "requests": 12550,
+   "compared": 3383,
+   "first_difference_at": null,
+   "canary_calls": 305,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 36.6
+  },
+  {
+   "name": "unseen_currency",
+   "seed": 3,
+   "outcome": "promoted",
+   "requests": 11950,
+   "compared": 3378,
+   "first_difference_at": null,
+   "canary_calls": 302,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 35.1
+  },
+  {
+   "name": "comprehension",
+   "seed": 1,
+   "outcome": "promoted",
+   "requests": 6250,
+   "compared": 3434,
+   "first_difference_at": null,
+   "canary_calls": 329,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 15.2
+  },
+  {
+   "name": "comprehension",
+   "seed": 2,
+   "outcome": "promoted",
+   "requests": 6300,
+   "compared": 3404,
+   "first_difference_at": null,
+   "canary_calls": 331,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 15.3
+  },
+  {
+   "name": "comprehension",
+   "seed": 3,
+   "outcome": "promoted",
+   "requests": 5950,
+   "compared": 3394,
+   "first_difference_at": null,
+   "canary_calls": 318,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 14.5
+  },
+  {
+   "name": "new_helper",
+   "seed": 1,
+   "outcome": "promoted",
+   "requests": 6300,
+   "compared": 3422,
+   "first_difference_at": null,
+   "canary_calls": 316,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 12.5
+  },
+  {
+   "name": "new_helper",
+   "seed": 2,
+   "outcome": "promoted",
+   "requests": 5950,
+   "compared": 3436,
+   "first_difference_at": null,
+   "canary_calls": 321,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 11.9
+  },
+  {
+   "name": "new_helper",
+   "seed": 3,
+   "outcome": "promoted",
+   "requests": 5800,
+   "compared": 3408,
+   "first_difference_at": null,
+   "canary_calls": 325,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 11.6
+  },
+  {
+   "name": "sql_layout",
+   "seed": 1,
+   "outcome": "promoted",
+   "requests": 6500,
+   "compared": 3418,
+   "first_difference_at": null,
+   "canary_calls": 321,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 14.2
+  },
+  {
+   "name": "sql_layout",
+   "seed": 2,
+   "outcome": "promoted",
+   "requests": 6150,
+   "compared": 3429,
+   "first_difference_at": null,
+   "canary_calls": 316,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 13.8
+  },
+  {
+   "name": "sql_layout",
+   "seed": 3,
+   "outcome": "promoted",
+   "requests": 6150,
+   "compared": 3412,
+   "first_difference_at": null,
+   "canary_calls": 332,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 13.6
+  },
+  {
+   "name": "guard_clause",
+   "seed": 1,
+   "outcome": "promoted",
+   "requests": 9100,
+   "compared": 3397,
+   "first_difference_at": null,
+   "canary_calls": 318,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 25.5
+  },
+  {
+   "name": "guard_clause",
+   "seed": 2,
+   "outcome": "promoted",
+   "requests": 8750,
+   "compared": 3386,
+   "first_difference_at": null,
+   "canary_calls": 312,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 24.4
+  },
+  {
+   "name": "guard_clause",
+   "seed": 3,
+   "outcome": "promoted",
+   "requests": 8450,
+   "compared": 3409,
+   "first_difference_at": null,
+   "canary_calls": 315,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 23.5
+  },
+  {
+   "name": "async_cleanup",
+   "seed": 1,
+   "outcome": "promoted",
+   "requests": 6400,
+   "compared": 3393,
+   "first_difference_at": null,
+   "canary_calls": 313,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 13.5
+  },
+  {
+   "name": "async_cleanup",
+   "seed": 2,
+   "outcome": "promoted",
+   "requests": 6050,
+   "compared": 3389,
+   "first_difference_at": null,
+   "canary_calls": 311,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 12.9
+  },
+  {
+   "name": "async_cleanup",
+   "seed": 3,
+   "outcome": "promoted",
+   "requests": 6150,
+   "compared": 3424,
+   "first_difference_at": null,
+   "canary_calls": 319,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 13.1
+  },
+  {
+   "name": "reused_helper",
+   "seed": 1,
+   "outcome": "promoted",
+   "requests": 5800,
+   "compared": 3432,
+   "first_difference_at": null,
+   "canary_calls": 327,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 13.6
+  },
+  {
+   "name": "reused_helper",
+   "seed": 2,
+   "outcome": "promoted",
+   "requests": 5900,
+   "compared": 3399,
+   "first_difference_at": null,
+   "canary_calls": 326,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 13.9
+  },
+  {
+   "name": "reused_helper",
+   "seed": 3,
+   "outcome": "promoted",
+   "requests": 5600,
+   "compared": 3406,
+   "first_difference_at": null,
+   "canary_calls": 330,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 13.2
+  },
+  {
+   "name": "changed_pair",
+   "seed": 1,
+   "outcome": "promoted",
+   "requests": 12550,
+   "compared": 3378,
+   "first_difference_at": null,
+   "canary_calls": 298,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 43.0
+  },
+  {
+   "name": "changed_pair",
+   "seed": 2,
+   "outcome": "promoted",
+   "requests": 12500,
+   "compared": 3383,
+   "first_difference_at": null,
+   "canary_calls": 289,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 42.9
+  },
+  {
+   "name": "changed_pair",
+   "seed": 3,
+   "outcome": "promoted",
+   "requests": 12400,
+   "compared": 3382,
+   "first_difference_at": null,
+   "canary_calls": 295,
+   "wrong_canary_calls": 0,
+   "approvals": 0,
+   "clusters": [],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 42.7
+  },
+  {
+   "name": "skipped_query",
+   "seed": 1,
+   "outcome": "approved",
+   "requests": 5950,
+   "compared": 3474,
+   "first_difference_at": 2,
+   "canary_calls": 325,
+   "wrong_canary_calls": 0,
+   "approvals": 1,
+   "clusters": [
+    {
+     "summary": "call postgres: SELECT coalesce(sum(amount), ?) AS paid FROM payments WHERE invoice_id = %s: no longer made",
+     "count": 1977,
+     "approved": true,
+     "example": {
+      "differences": [
+       {
+        "where": "call postgres: SELECT coalesce(sum(amount), ?) AS paid FROM payments WHERE invoice_id = %s",
+        "what": "no longer made"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "invoice_id": "int (4 digits)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 18.4
+  },
+  {
+   "name": "skipped_query",
+   "seed": 2,
+   "outcome": "approved",
+   "requests": 6350,
+   "compared": 3485,
+   "first_difference_at": 1,
+   "canary_calls": 324,
+   "wrong_canary_calls": 0,
+   "approvals": 1,
+   "clusters": [
+    {
+     "summary": "call postgres: SELECT coalesce(sum(amount), ?) AS paid FROM payments WHERE invoice_id = %s: no longer made",
+     "count": 2046,
+     "approved": true,
+     "example": {
+      "differences": [
+       {
+        "where": "call postgres: SELECT coalesce(sum(amount), ?) AS paid FROM payments WHERE invoice_id = %s",
+        "what": "no longer made"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "invoice_id": "int (4 digits)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 19.2
+  },
+  {
+   "name": "skipped_query",
+   "seed": 3,
+   "outcome": "approved",
+   "requests": 6300,
+   "compared": 3465,
+   "first_difference_at": 1,
+   "canary_calls": 336,
+   "wrong_canary_calls": 0,
+   "approvals": 1,
+   "clusters": [
+    {
+     "summary": "call postgres: SELECT coalesce(sum(amount), ?) AS paid FROM payments WHERE invoice_id = %s: no longer made",
+     "count": 2075,
+     "approved": true,
+     "example": {
+      "differences": [
+       {
+        "where": "call postgres: SELECT coalesce(sum(amount), ?) AS paid FROM payments WHERE invoice_id = %s",
+        "what": "no longer made"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "invoice_id": "int (4 digits)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 19.2
+  },
+  {
+   "name": "higher_fee",
+   "seed": 1,
+   "outcome": "approved",
+   "requests": 6050,
+   "compared": 3440,
+   "first_difference_at": 1,
+   "canary_calls": 316,
+   "wrong_canary_calls": 0,
+   "approvals": 1,
+   "clusters": [
+    {
+     "summary": "result: larger, by more than 1%",
+     "count": 795,
+     "approved": true,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (1 digit, 2 places)",
+        "new": "Decimal (1 digit, 2 places)",
+        "by": "about +0.07"
+       }
+      ],
+      "input": {
+       "balance": "Decimal (2 digits, 2 places)",
+       "due_on": "date",
+       "today": "date"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 12.3
+  },
+  {
+   "name": "higher_fee",
+   "seed": 2,
+   "outcome": "approved",
+   "requests": 6300,
+   "compared": 3468,
+   "first_difference_at": 2,
+   "canary_calls": 307,
+   "wrong_canary_calls": 0,
+   "approvals": 1,
+   "clusters": [
+    {
+     "summary": "result: larger, by more than 1%",
+     "count": 771,
+     "approved": true,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (1 digit, 2 places)",
+        "new": "Decimal (1 digit, 2 places)",
+        "by": "about +0.9"
+       }
+      ],
+      "input": {
+       "balance": "Decimal (2 digits, 2 places)",
+       "due_on": "date",
+       "today": "date"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 12.8
+  },
+  {
+   "name": "higher_fee",
+   "seed": 3,
+   "outcome": "approved",
+   "requests": 6700,
+   "compared": 3456,
+   "first_difference_at": 3,
+   "canary_calls": 327,
+   "wrong_canary_calls": 0,
+   "approvals": 1,
+   "clusters": [
+    {
+     "summary": "result: larger, by more than 1%",
+     "count": 776,
+     "approved": true,
+     "example": {
+      "differences": [
+       {
+        "where": "result",
+        "what": "larger, by more than 1%",
+        "old": "Decimal (1 digit, 2 places)",
+        "new": "Decimal (1 digit, 2 places)",
+        "by": "about +1"
+       }
+      ],
+      "input": {
+       "balance": "Decimal (3 digits, 2 places)",
+       "due_on": "date",
+       "today": "date"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 13.4
+  },
+  {
+   "name": "new_field",
+   "seed": 1,
+   "outcome": "approved",
+   "requests": 6550,
+   "compared": 3467,
+   "first_difference_at": 1,
+   "canary_calls": 322,
+   "wrong_canary_calls": 0,
+   "approvals": 1,
+   "clusters": [
+    {
+     "summary": "result['size']: added (int)",
+     "count": 3467,
+     "approved": true,
+     "example": {
+      "differences": [
+       {
+        "where": "result['size']",
+        "what": "added (int)",
+        "old": "None",
+        "new": "int (2 digits)"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "customer_id": "int (3 digits)",
+       "page": "int (1 digit)",
+       "size": "int (2 digits)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 21.5
+  },
+  {
+   "name": "new_field",
+   "seed": 2,
+   "outcome": "approved",
+   "requests": 6300,
+   "compared": 3437,
+   "first_difference_at": 1,
+   "canary_calls": 309,
+   "wrong_canary_calls": 0,
+   "approvals": 1,
+   "clusters": [
+    {
+     "summary": "result['size']: added (int)",
+     "count": 3437,
+     "approved": true,
+     "example": {
+      "differences": [
+       {
+        "where": "result['size']",
+        "what": "added (int)",
+        "old": "None",
+        "new": "int (2 digits)"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "customer_id": "int (3 digits)",
+       "page": "int (1 digit)",
+       "size": "int (2 digits)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 21.0
+  },
+  {
+   "name": "new_field",
+   "seed": 3,
+   "outcome": "approved",
+   "requests": 6150,
+   "compared": 3433,
+   "first_difference_at": 1,
+   "canary_calls": 305,
+   "wrong_canary_calls": 0,
+   "approvals": 1,
+   "clusters": [
+    {
+     "summary": "result['size']: added (int)",
+     "count": 3433,
+     "approved": true,
+     "example": {
+      "differences": [
+       {
+        "where": "result['size']",
+        "what": "added (int)",
+        "old": "None",
+        "new": "int (2 digits)"
+       }
+      ],
+      "input": {
+       "conn": "Connection",
+       "customer_id": "int (3 digits)",
+       "page": "int (1 digit)",
+       "size": "int (2 digits)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 20.6
+  },
+  {
+   "name": "kinder_message",
+   "seed": 1,
+   "outcome": "undecided",
+   "requests": 15000,
+   "compared": 195,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 1,
+   "clusters": [
+    {
+     "summary": "arguments['self'].args[*]: different text",
+     "count": 195,
+     "approved": true,
+     "example": {
+      "differences": [
+       {
+        "where": "arguments['self'].args[*]",
+        "what": "different text",
+        "old": "str of 41 (#72f7ef)",
+        "new": "str of 74 (#7b4b1e)"
+       }
+      ],
+      "input": {
+       "self": "PaymentDeclined",
+       "reason": "str of 18 (#1f1b2d)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 42.6
+  },
+  {
+   "name": "kinder_message",
+   "seed": 2,
+   "outcome": "undecided",
+   "requests": 15000,
+   "compared": 203,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 1,
+   "clusters": [
+    {
+     "summary": "arguments['self'].args[*]: different text",
+     "count": 203,
+     "approved": true,
+     "example": {
+      "differences": [
+       {
+        "where": "arguments['self'].args[*]",
+        "what": "different text",
+        "old": "str of 41 (#dffc99)",
+        "new": "str of 74 (#c1ae9e)"
+       }
+      ],
+      "input": {
+       "self": "PaymentDeclined",
+       "reason": "str of 18 (#ab2ba5)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 42.6
+  },
+  {
+   "name": "kinder_message",
+   "seed": 3,
+   "outcome": "undecided",
+   "requests": 15000,
+   "compared": 197,
+   "first_difference_at": 1,
+   "canary_calls": 0,
+   "wrong_canary_calls": 0,
+   "approvals": 1,
+   "clusters": [
+    {
+     "summary": "arguments['self'].args[*]: different text",
+     "count": 197,
+     "approved": true,
+     "example": {
+      "differences": [
+       {
+        "where": "arguments['self'].args[*]",
+        "what": "different text",
+        "old": "str of 41 (#c72c4f)",
+        "new": "str of 74 (#1d7cf8)"
+       }
+      ],
+      "input": {
+       "self": "PaymentDeclined",
+       "reason": "str of 18 (#c93833)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 42.5
+  }
+ ]
+}

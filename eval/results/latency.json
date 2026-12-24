@@ -1,0 +1,107 @@
+{
+ "environment": {
+  "commit": "aeb287e",
+  "modified": false,
+  "python": "3.12.16",
+  "system": "Linux x86_64"
+ },
+ "samples": 120000,
+ "results": {
+  "calls": {
+   "not sampled": [
+    {
+     "kind": "function",
+     "base_p50": 0.21,
+     "p50": 0.542,
+     "p99": 0.612
+    },
+    {
+     "kind": "function in a function",
+     "base_p50": 0.231,
+     "p50": 1.122,
+     "p99": 2.634
+    },
+    {
+     "kind": "async function",
+     "base_p50": 0.301,
+     "p50": 0.841,
+     "p99": 1.002
+    }
+   ],
+   "sampled": [
+    {
+     "kind": "function",
+     "base_p50": 0.21,
+     "p50": 57.718,
+     "p99": 111.599
+    },
+    {
+     "kind": "function in a function",
+     "base_p50": 0.231,
+     "p50": 60.823,
+     "p99": 120.375
+    },
+    {
+     "kind": "async function",
+     "base_p50": 0.301,
+     "p50": 58.719,
+     "p99": 115.526
+    }
+   ],
+   "canary, not sampled": [
+    {
+     "kind": "function",
+     "base_p50": 0.21,
+     "p50": 0.542,
+     "p99": 2.364
+    },
+    {
+     "kind": "function in a function",
+     "base_p50": 0.23,
+     "p50": 1.102,
+     "p99": 1.313
+    },
+    {
+     "kind": "async function",
+     "base_p50": 0.3,
+     "p50": 0.832,
+     "p99": 1.092
+    }
+   ],
+   "promoted": [
+    {
+     "kind": "function",
+     "base_p50": 0.21,
+     "p50": 0.542,
+     "p99": 0.61
+    },
+    {
+     "kind": "function in a function",
+     "base_p50": 0.23,
+     "p50": 1.103,
+     "p99": 1.322
+    },
+    {
+     "kind": "async function",
+     "base_p50": 0.301,
+     "p50": 0.831,
+     "p99": 0.982
+    }
+   ]
+  },
+  "requests": [
+   {
+    "probation": false,
+    "p50_ms": 1.644,
+    "p90_ms": 2.198,
+    "p99_ms": 2.655
+   },
+   {
+    "probation": true,
+    "p50_ms": 1.732,
+    "p90_ms": 2.324,
+    "p99_ms": 2.834
+   }
+  ]
+ }
+}

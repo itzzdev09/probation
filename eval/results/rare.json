@@ -1,0 +1,54 @@
+{
+ "environment": {
+  "commit": "aeb287e",
+  "modified": false,
+  "python": "3.12.16",
+  "system": "Linux x86_64"
+ },
+ "seeds": [
+  1
+ ],
+ "max_requests": 1500000,
+ "results": [
+  {
+   "name": "kinder_message",
+   "seed": 1,
+   "outcome": "approved",
+   "requests": 427700,
+   "compared": 3375,
+   "first_difference_at": 1,
+   "canary_calls": 301,
+   "wrong_canary_calls": 0,
+   "approvals": 1,
+   "clusters": [
+    {
+     "summary": "arguments['self'].args[*]: different text",
+     "count": 3375,
+     "approved": true,
+     "example": {
+      "differences": [
+       {
+        "where": "arguments['self'].args[*]",
+        "what": "different text",
+        "old": "str of 41 (#22052d)",
+        "new": "str of 74 (#0492d3)"
+       }
+      ],
+      "input": {
+       "self": "PaymentDeclined",
+       "reason": "str of 18 (#bbe824)"
+      }
+     }
+    }
+   ],
+   "unproven": [],
+   "inconclusive": 0,
+   "reasons": {},
+   "rollback_reason": null,
+   "internal_errors": 0,
+   "extra_charges": 0,
+   "extra_invoices": 0,
+   "seconds": 1251.7
+  }
+ ]
+}
