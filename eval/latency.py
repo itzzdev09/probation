@@ -1,7 +1,7 @@
 """What probation costs the caller: python -m eval.latency [--no-service]
 
 1. Single calls of a tiny function, timed one by one and interleaved, against the same
-   function without probation. This isolates the overhead.
+   function without probation. This isolates what the caller pays: no shadow thread runs.
 2. Requests to two uvicorn workers that run the same release, one with probation at its
    default settings and one without. Every request goes to both, in random order.
 """
@@ -115,6 +115,8 @@ def single_calls(stage: str, settings: dict[str, Any]) -> list[dict[str, Any]]:
                 run._refresh_mode(group)
         run.stopping = True  # no background thread may change the stage or disturb the timing
         run.wake.set()
+        run.jobs.put(None)
+        run.worker.thread.join()
         for name, bare, tried, timer in pairs:
             without: list[int] = []
             with_it: list[int] = []

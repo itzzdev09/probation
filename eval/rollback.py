@@ -31,7 +31,7 @@ BUG = (
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rounds", type=int, default=6)
+    parser.add_argument("--rounds", type=int, default=10)
     args = parser.parse_args()
     before = read_service()
     after = ALL["new_field"].apply(before)
@@ -47,7 +47,7 @@ def main() -> None:
         times = sorted(r["ms"] for one in rounds for r in one)
         middle = times[len(times) // 2]
         print(f"{kind:10} median {middle:.0f} ms, worst {times[-1]:.0f} ms, n={len(times)}")
-    if args.rounds >= 6:
+    if args.rounds >= 10:
         print("saved", save("rollback", results, workers=WORKERS, poll_ms=50))
 
 
