@@ -25,6 +25,7 @@ _COMMON = MUTATORS | frozenset(
     commit rollback cursor json model_dump model_copy
     """.split()
 )  # names too common to say anything
+_WRAPPERS = ("typing.Annotated", "typing.Optional", "typing_extensions.Annotated")
 
 
 @dataclass(slots=True)
@@ -269,11 +270,46 @@ class App:
                 return made
         return None
 
-    def typed(self, module: str, annotation: ast.AST | None) -> Thing | None:
-        thing = self.static(module, annotation) if annotation is not None else None
-        if thing is not None and thing.kind == "class":
+    def typed(self, module: str, annotation: ast.AST | None, depth: int = 0) -> Thing | None:
+        """An object with this type annotation, also behind `Annotated` or an alias."""
+        if annotation is None or depth > 10:
+            return None
+        if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+            try:
+                annotation = ast.parse(annotation.value, mode="eval").body
+            except SyntaxError:
+                return None
+        inner: list[ast.expr] = []
+        if isinstance(annotation, ast.BinOp):  # X | None
+            inner = [annotation.left, annotation.right]
+        elif isinstance(annotation, ast.Subscript):
+            around = self.static(module, annotation.value)
+            if around is not None and around.name in _WRAPPERS:
+                parts = annotation.slice
+                inner = parts.elts[:1] if isinstance(parts, ast.Tuple) else [parts]
+        if inner:
+            found = (self.typed(module, part, depth + 1) for part in inner)
+            return next((thing for thing in found if thing is not None), None)
+        thing = self.static(module, annotation)
+        if thing is None or thing.kind == "external":
+            return thing
+        if thing.kind == "class":
             return Thing("instance", thing.module, thing.name)
-        return thing if thing is not None and thing.kind == "external" else None
+        if thing.kind == "value":
+            return self.typed(thing.module, self._definition(thing), depth + 1)
+        return None
+
+    def _definition(self, value: Thing) -> ast.expr | None:
+        """The right side of `X = ...` or `type X = ...`."""
+        for node in self.modules[value.module].tree.body:
+            if isinstance(node, ast.TypeAlias) and node.name.id == value.name:
+                return node.value
+            targets = node.targets if isinstance(node, ast.Assign) else []
+            if isinstance(node, ast.AnnAssign):
+                targets = [node.target]
+            if any(isinstance(t, ast.Name) and t.id == value.name for t in targets):
+                return node.value  # type: ignore[attr-defined, no-any-return]
+        return None
 
     def _attribute_type(self, cls: Thing, name: str) -> Thing | None:
         module = self.modules[cls.module]

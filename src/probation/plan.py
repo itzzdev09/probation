@@ -25,7 +25,8 @@ from .source import (
 
 _DEFAULT_EXCLUDE = (
     "tests/*", "*/tests/*", "test/*", "test_*.py", "*/test_*.py", "*_test.py", "conftest.py",
-    "*/conftest.py", "setup.py", "docs/*", "examples/*", "*/migrations/*",
+    "*/conftest.py", "setup.py", "docs/*", "examples/*", "*migrations/versions/*",
+    "*alembic/versions/*", "*/migrations/[0-9]*.py",
 )  # fmt: skip
 
 
@@ -232,7 +233,7 @@ def _finish(plan: Plan, after: Mapping[str, Module], config: Config) -> None:
             **app.reachable(both[change.id], both),
         }
         calls = functools.partial(_calls, app, both, change.id)
-        change.reasons += _effects(change.id, everything, rules, calls)
+        change.reasons += _effects(change.id, everything, app, rules, calls)
         for other in sorted(skipped & everything.keys()):
             change.reasons.append(f"{calls(other)}, which changed but is skipped")
     _cached_callers(app, changed, both)
@@ -349,10 +350,17 @@ def _stale_values(
 
 
 def _effects(
-    fid: str, reach: Mapping[str, Refs], rules: Rules, calls: Callable[[str], str]
-) -> list[str]:  # fmt: skip
+    fid: str, reach: Mapping[str, Refs], app: App, rules: Rules, calls: Callable[[str], str]
+) -> list[str]:
+    own = {name.partition(".")[0] for name in app.modules}
+
+    def refuses(dotted: str) -> str | None:
+        if dotted.partition(".")[0] in own:
+            return f"uses {dotted}, which is not in the files that could be read"
+        return rules.refuses(dotted)
+
     for name, refs in reach.items():
-        refused = (rules.refuses(dotted) for dotted in sorted(refs.external))
+        refused = map(refuses, sorted(refs.external))
         problem = next((p for p in (*sorted(refs.effects), *refused) if p), None)
         if problem:
             return [problem if name == fid else f"{calls(name)}, which {problem}"]

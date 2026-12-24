@@ -208,6 +208,54 @@ def rebuild(error, cls): cls.__init__(error, error.args[0])
     assert supported(project.plan()) == ["Declined.__init__", "rebuild"]
 
 
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "Session = Annotated[SMTP, Depends(connect)]",
+        "type Session = Annotated[SMTP | None, 'mail']",
+        "Session: TypeAlias = 'Optional[SMTP]'",
+        "class Session(SMTP): pass",
+        "Inner = SMTP\nSession = Optional[Inner]",
+    ],
+)
+def test_types_behind_an_alias(project: Project, definition: str) -> None:
+    """FastAPI applications name their dependencies like this."""
+    code = f"""
+from smtplib import SMTP
+from typing import Annotated, Optional, TypeAlias
+{definition}
+def plain(session: Session, to): return session.sendmail("me", to, "hi")
+def direct(session: Annotated[SMTP, "x"], to): return session.sendmail("me", to, "hi")
+def other(session: Unknown, to): return session.sendmail("me", to, "hi")
+"""
+    project.commit(app=code)
+    project.commit(app=code.replace('"hi"', '"hello"'))
+    plan = project.plan()
+    if "class" not in definition:
+        assert "uses smtplib" in reasons(plan, "plain")
+    assert "uses smtplib" in reasons(plan, "direct")
+    assert "other" in supported(plan)
+
+
+def test_a_file_that_cannot_be_read_is_named(project: Project) -> None:
+    code = "from .broken import helper\ndef f(): return helper()\n"
+    project.commit(shop____init__="", shop__broken="def helper(:", shop__cart=code)
+    project.commit(shop__cart=code.replace("helper()", "helper() or 1"))
+    plan = project.plan()
+    assert plan.unparsed == ["shop/broken.py"]
+    assert reasons(plan, "f") == (
+        "uses shop.broken.helper, which is not in the files that could be read"
+    )
+
+
+def test_only_database_migrations_are_left_out(project: Project) -> None:
+    files = ("shop__migrations__recipes", "shop__migrations__0001_initial",
+             "migrations__versions__abc", "shop__alembic__versions__abc")  # fmt: skip
+    project.commit(**dict.fromkeys(files, "def f(): return 1"))
+    project.commit(**dict.fromkeys(files, "def f(): return 2"))
+    assert [c.path for c in project.plan().changes] == ["shop/migrations/recipes.py"]
+
+
 def test_background_tasks_are_not_calls(project: Project) -> None:
     code = """
         import smtplib
