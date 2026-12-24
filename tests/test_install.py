@@ -322,6 +322,7 @@ def test_groups_missed_by_the_plan_are_linked_when_seen(release: Callable[..., A
     run.drain()
     a, b = group(run, ":a"), group(run, ":b")
     assert a.row.links == (b.id,)
+    assert a.family == b.family  # so a user gets the new version of both or of neither
     run.store.rollback(b.id, "test")
     run._tick(flush=True)
     assert a.rolled_back == "test"

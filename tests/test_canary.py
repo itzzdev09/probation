@@ -47,7 +47,7 @@ def user(the_group: Any, version: str) -> str:
     return next(
         name
         for name in map("user {}".format, range(1000))
-        if (bucket(the_group.id, name) < the_group.share) is below
+        if (bucket(the_group.family, name) < the_group.share) is below
     )
 
 

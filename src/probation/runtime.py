@@ -84,6 +84,7 @@ class Group:
 
     def __init__(self, group_id: str) -> None:
         self.id = group_id
+        self.family = group_id  # the same for all linked groups, so users are split alike
         self.members: list[Member] = []
         self.lines: set[tuple[str, int, int]] = set()
         # Read on every call, written by the supervisor.
@@ -336,7 +337,7 @@ class Runtime:
         key = STICKY.get()
         if key is None:
             return _NEW if _random() < group.share else _OLD
-        return _NEW if bucket(group.id, key) < group.share else _OLD
+        return _NEW if bucket(group.family, key) < group.share else _OLD
 
     def _prepare(self, member: Member, args: Any, kwargs: Any) -> tuple[Version, Job | None]:
         """Route one call and, if it is sampled, copy its input. Never raises."""
@@ -817,7 +818,7 @@ class Runtime:
 
     def _flush(self) -> None:
         for group in self.groups.values():
-            for other in group.links:
+            for other in tuple(group.links):
                 if group.row is None or other not in group.row.links:
                     self.store.link(group.id, other)
             with group.lock:
@@ -883,8 +884,9 @@ class Runtime:
             return bool(proven - group.evidence.lines)
 
     def _refresh_mode(self, group: Group) -> None:
-        stage = group.stage
-        for other in group.links:
+        stage, links = group.stage, tuple(group.links)  # other threads may add links
+        group.family = min((group.id, *links))
+        for other in links:
             linked = self.groups.get(other)
             if linked is not None and linked.stage == SHADOW:
                 stage = SHADOW
