@@ -131,6 +131,56 @@ def test_effects_are_found_through_helpers_and_modules(project: Project) -> None
     assert reasons(project.plan(), "buy").startswith("calls shop.mail:send, which uses smtplib")
 
 
+MAILER = """
+import smtplib
+class Mailer:
+    def __init__(self): self.smtp = smtplib.SMTP()
+    def deliver(self, to): self.smtp.sendmail("me", to, "hi")
+def open_mailer(): return Mailer()
+def tell(to): return open_mailer().deliver(to)
+"""
+
+
+@pytest.mark.parametrize(
+    ("code", "why"),
+    [
+        ("def f(n): return Xtell(n)",
+         "calls app:Mailer.__init__ (through app:tell, app:open_mailer), which uses smtplib"),
+        ("def f(n): return Xn.deliver(1)", "may call app:Mailer.deliver, which uses smtplib"),
+        ("class Mine(Mailer):\n    def deliver(self, n): return Xsuper().deliver(n)",
+         "calls app:Mailer.deliver, which uses smtplib"),
+        ("class Mine(smtplib.SMTP):\n    def deliver(self, n): return Xsuper().sendmail(n)",
+         "uses smtplib"),
+        ("class Mine:\n    def __enter__(self): self.log = open('log', 'w')\n"
+         "    def __exit__(self, *_): self.log.close()\n"
+         "def f(n):\n    with Mine(): return Xn",
+         "calls app:Mine.__enter__, which opens a file for writing"),
+    ],
+)  # fmt: skip
+def test_reasons_show_the_chain_of_calls(project: Project, code: str, why: str) -> None:
+    project.commit(app=MAILER + code.replace("X", ""))
+    project.commit(app=MAILER + code.replace("X", "None or "))
+    (change,) = project.plan().changes
+    assert change.reasons[0].startswith(why)
+
+
+def test_special_methods_are_not_guessed_by_name(project: Project) -> None:
+    """Every class has an `__init__`. Those of unrelated classes say nothing about this one."""
+    code = (
+        MAILER
+        + """
+class Declined(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+def rebuild(error, cls): cls.__init__(error, error.args[0])
+"""
+    )
+    project.commit(app=code)
+    project.commit(app=code.replace("= code", "= code or None").replace("args[0]", "args[-1]"))
+    assert supported(project.plan()) == ["Declined.__init__", "rebuild"]
+
+
 def test_background_tasks_are_not_calls(project: Project) -> None:
     code = """
         import smtplib

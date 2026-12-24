@@ -2,13 +2,14 @@
 
 Names are resolved through imports, simple constructor calls and type annotations.
 Where that fails, a method call is linked to every application method with the same
-name when grouping, because a missed link is worse than a group that is too big. The
-runtime links groups when it sees an edge that was still missed.
+name, because a missed link is worse than one too many. Reasons that rest on such a
+guess say "may call". The runtime links groups when it sees an edge that was still missed.
 """
 
 from __future__ import annotations
 
 import ast
+from collections import deque
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 
@@ -43,7 +44,7 @@ class Refs:
 class Thing:
     """What an expression refers to."""
 
-    kind: str  # module, function, class, external, value, instance
+    kind: str  # module, function, class, external, value, instance, super
     module: str = ""
     name: str = ""
 
@@ -81,23 +82,46 @@ class App:
         """References of `function` as if it were defined in `module` today."""
         return _Reader(self, module, function).run()
 
-    def reachable(self, start: Refs, override: Mapping[str, Refs] | None = None) -> dict[str, Refs]:
-        """Every application function that code with these references may end up running."""
+    def reachable(
+        self, start: Refs, override: Mapping[str, Refs] | None = None, *, guess: bool = True
+    ) -> dict[str, Refs]:
+        """Every application function that code with these references may end up running.
+
+        The nearest come first. Without `guess`, only those that were resolved for certain.
+        """
         found: dict[str, Refs] = {}
-        todo = list(self.edges(start))
+        todo = deque(sorted(self.edges(start, guess)))
         while todo:
-            fid = todo.pop()
+            fid = todo.popleft()
             if fid in found:
                 continue
             refs = override[fid] if override and fid in override else self.refs(fid)
             found[fid] = refs
-            todo.extend(self.edges(refs) - found.keys())
+            todo.extend(sorted(self.edges(refs, guess) - found.keys()))
         return found
 
-    def edges(self, refs: Refs) -> set[str]:
+    def path(
+        self, start: Refs, goal: str, override: Mapping[str, Refs]
+    ) -> tuple[list[str], bool]:  # fmt: skip
+        """The shortest chain of calls that ends with `goal`, and whether it is certain."""
+        for guess in (False, True):
+            seen: set[str] = set()
+            todo: deque[tuple[list[str], Refs]] = deque([([], start)])
+            while todo:
+                chain, refs = todo.popleft()
+                for fid in sorted(self.edges(refs, guess) - seen):
+                    seen.add(fid)
+                    longer = [*chain, fid]
+                    if fid == goal:
+                        return longer, not guess
+                    todo.append((longer, override[fid] if fid in override else self.refs(fid)))
+        return [goal], False
+
+    def edges(self, refs: Refs, guess: bool = True) -> set[str]:
         out = set(refs.functions)
-        for name in refs.methods - _COMMON:
-            out |= self.by_method.get(name, set())
+        for name in refs.methods - _COMMON if guess else ():
+            if not name.startswith("__"):  # any class can have an `__init__`
+                out |= self.by_method.get(name, set())
         return out
 
     # -- names ---------------------------------------------------------------------
@@ -199,6 +223,8 @@ class App:
         if base.kind == "value":
             kind = self.value_type(base)
             return self.attribute(kind, name) if kind is not None else None
+        if base.kind == "super":
+            return self._inherited(base, name)
         if base.kind in ("class", "instance") and base.module:
             for cls in self.bases(base):
                 module = self.modules[cls.module]
@@ -209,6 +235,19 @@ class App:
                 kind = self._attribute_type(cls, name)
                 if kind is not None:
                     return kind
+        return None
+
+    def _inherited(self, cls: Thing, name: str) -> Thing | None:
+        """What `super().name` refers to."""
+        _, *above = classes = list(self.bases(cls))
+        for item in above:
+            if f"{item.name}.{name}" in self.modules[item.module].functions:
+                return Thing("function", item.module, f"{item.name}.{name}")
+        for item in classes:
+            for node in self.modules[item.module].classes[item.name].bases:
+                base = self.static(item.module, node)
+                if base is not None and base.kind == "external":
+                    return Thing("external", name=f"{base.name}.{name}")
         return None
 
     def value_type(self, value: Thing) -> Thing | None:
@@ -359,6 +398,8 @@ class _Reader:
         if isinstance(node, ast.Attribute):
             return self.app.attribute(self.resolve(node.value), node.attr)
         if isinstance(node, ast.Call):
+            if self.me and isinstance(node.func, ast.Name) and node.func.id == "super":
+                return Thing("super", self.module, self.function.owner or "")
             called = self.resolve(node.func)
             if called is None:
                 return None
@@ -395,6 +436,12 @@ class _Reader:
             for part in (*node.decorator_list, node.args, *node.body):
                 self.visit(part)
             return
+        if isinstance(node, ast.With | ast.AsyncWith):
+            letter = "a" if isinstance(node, ast.AsyncWith) else ""
+            for item in node.items:
+                self._runs(
+                    self.resolve(item.context_expr), f"__{letter}enter__", f"__{letter}exit__"
+                )
         targets: list[ast.AST] = []
         if isinstance(node, ast.Assign | ast.Delete):
             targets = list(node.targets)
@@ -460,10 +507,14 @@ class _Reader:
                 self.refs.external.add(kind.name)
         elif thing.kind == "class":
             self.refs.values.add((thing.module, thing.name.partition(".")[0]))
-            for hook in ("__init__", "__post_init__", "__call__"):
-                method = self.app.attribute(thing, hook)
-                if method is not None and method.kind == "function":
-                    self.refs.functions.add(f"{method.module}:{method.name}")
+            self._runs(thing, "__init__", "__post_init__", "__call__")
+
+    def _runs(self, thing: Thing | None, *hooks: str) -> None:
+        """Python itself calls these methods, if the class has them."""
+        for hook in hooks:
+            method = self.app.attribute(thing, hook)
+            if method is not None and method.kind == "function":
+                self.refs.functions.add(f"{method.module}:{method.name}")
 
     def call(self, node: ast.Call) -> None:
         func = node.func

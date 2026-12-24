@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import ast
 import fnmatch
+import functools
 import tomllib
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -216,10 +217,15 @@ def _finish(plan: Plan, after: Mapping[str, Module], config: Config) -> None:
         old_side = {change.id: old_refs[change.id], **app.reachable(old_refs[change.id], old_refs)}
         change.reasons += _missing(change, old_refs[change.id], app, after)
         change.reasons += _stale_values(change.id, old_side, changed_values)
-        everything = {change.id: both[change.id], **app.reachable(both[change.id], both)}
-        change.reasons += _effects(change.id, everything, rules)
+        everything = {  # in this order, so that a certain reason is preferred to a guess
+            change.id: both[change.id],
+            **app.reachable(both[change.id], both, guess=False),
+            **app.reachable(both[change.id], both),
+        }
+        calls = functools.partial(_calls, app, both, change.id)
+        change.reasons += _effects(change.id, everything, rules, calls)
         for other in sorted(skipped & everything.keys()):
-            change.reasons.append(f"calls {other}, which changed but is skipped")
+            change.reasons.append(f"{calls(other)}, which changed but is skipped")
     _cached_callers(app, changed, both)
     # Old A must call old B. If B has no usable old version, A can't be tested either.
     reach = {fid: set(app.reachable(both[fid], both)) & changed.keys() for fid in changed}
@@ -228,7 +234,8 @@ def _finish(plan: Plan, after: Mapping[str, Module], config: Config) -> None:
         if not change.reasons:
             blockers = sorted((reach[change.id] & bad) - {change.id})
             if blockers:
-                change.reasons.append(f"calls {blockers[0]}, which can't go on probation")
+                called = _calls(app, both, change.id, blockers[0])
+                change.reasons.append(f"{called}, which can't go on probation")
     _group(plan, reach)
 
 
@@ -332,16 +339,22 @@ def _stale_values(
     return []
 
 
-def _effects(fid: str, reach: Mapping[str, Refs], rules: Rules) -> list[str]:
+def _effects(
+    fid: str, reach: Mapping[str, Refs], rules: Rules, calls: Callable[[str], str]
+) -> list[str]:  # fmt: skip
     for name, refs in reach.items():
-        through = "" if name == fid else f"calls {name}, which "
-        for effect in sorted(refs.effects):
-            return [f"{through}{effect}"]
-        for dotted in sorted(refs.external):
-            problem = rules.refuses(dotted)
-            if problem:
-                return [f"{through}{problem}"]
+        refused = (rules.refuses(dotted) for dotted in sorted(refs.external))
+        problem = next((p for p in (*sorted(refs.effects), *refused) if p), None)
+        if problem:
+            return [problem if name == fid else f"{calls(name)}, which {problem}"]
     return []
+
+
+def _calls(app: App, both: Mapping[str, Refs], fid: str, goal: str) -> str:
+    """How `fid` gets to `goal`, for a reason that a person can check."""
+    chain, certain = app.path(both[fid], goal, both)
+    through = f" (through {', '.join(chain[:-1])})" if len(chain) > 1 else ""
+    return f"{'calls' if certain else 'may call'} {goal}{through}"
 
 
 def _cached_callers(app: App, changed: dict[str, Change], both: dict[str, Refs]) -> None:
