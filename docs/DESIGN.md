@@ -69,6 +69,11 @@ The normal form is the same in every Python version, so a bundle built on 3.14 f
 application on 3.12. Its hash tells the runtime whether the code it finds is the code
 the bundle was built for.
 
+The plan also lists everything it can't put on probation: constants and classes, statements
+outside functions (`app.main:<module>`), new functions, names that are defined twice, such as
+a property with a setter, and files that can't be parsed or that no `import` can name. A
+`source` folder without Python files is an error, because an empty plan looks like a safe one.
+
 What a function can reach is worked out from the source: imports, annotations,
 constructors, `super()`, `with`. A method call on an object of unknown type is linked to
 every method of that name in the application. Too many links only cost coverage; a
@@ -120,8 +125,9 @@ hooks. So there are several layers:
 2. **Live objects.** The same check runs on the real objects behind the names,
    since a global may hold an open file, a raw connection or a lock that live calls
    wait for. Applications also create clients at startup or on first use, so the
-   check is repeated before every shadow run. The plan lists the module-level objects
-   to look at. Objects are judged by their type, without running their code.
+   check is repeated before every shadow run. The plan lists what to look at by exact
+   name, so a function that reads `service.rate` isn't refused because of
+   `service.lock`. Objects are judged by their type, without running their code.
 3. **Run time, Python.** Adapters replay `httpx`, `psycopg`, clock, random and
    UUID calls. Everything else that writes is refused: an audit hook, plus patches
    on socket methods, asyncio transports, `os.write`, queues and thread starts.
@@ -257,9 +263,10 @@ says nothing about inputs that never occurred. That is what the second rule is f
 a private copy of the code, so normal calls pay nothing. A line counts only if the
 run that executed it matched. Lines *removed* from the old version count too:
 deleting `if amount < 0: raise` leaves no new line to cover, so the plan requires
-the old line to have run in a compared call. A changed default value is treated like
-a line that runs when a caller leaves the argument out. Anything left is listed as
-unproven and blocks promotion.
+the old line to have run in a compared call. So do statements that *moved* into another
+block, for example from `else` into the `if`: the text of the line is the same, but when it
+runs is not. A changed default value is treated like a line that runs when a caller leaves
+the argument out. Anything left is listed as unproven and blocks promotion.
 
 ### 3.7 Safe failure
 
@@ -291,6 +298,13 @@ State is in SQLite (WAL mode) behind a `StateStore` protocol.
   its path leads to another file, reconnects, and collects its evidence again.
 - Evidence is keyed by a hash of the group's old and new code. Each release records
   its groups and its policy, so the command line shows the rules the workers use.
+- Some servers load the application once and then fork their workers. A fork waits until
+  the store is not in use and closes the connection, because SQLite's must not be carried
+  into another process. The child starts with new threads and without evidence: what the
+  parent has not reported yet, the parent will report. Calling `install` in each worker,
+  after the fork, also works, and avoids Python's warning about forking with threads.
+- Linked groups split users by the same key, so a user gets the new version of all of
+  them or of none.
 
 **Repeated deploys.** If a second deploy happens before the first is promoted, its
 base already contains unproven code. `probation build --carry` keeps the older
@@ -307,7 +321,9 @@ version for functions that haven't been promoted.
 has a `sys.monitoring` callback on jumps, which raises once the deadline passes, so
 endless loops in changed code stop. A hang elsewhere, such as in a C call, can't be
 stopped: the thread is abandoned, the group is no longer shadowed, and a new thread
-takes over. After two abandoned threads, shadowing stops for the process.
+takes over. After two lost threads the process compares nothing any more. From then on it
+serves the old version of everything not yet promoted, also in canary, because it would no
+longer notice a wrong answer.
 
 ### 3.10 Privacy
 
@@ -350,6 +366,8 @@ continuously valid test rolls back when the share is credibly above 20%.
 | Store unreachable | last known state; no promotion |
 | Store file deleted | groups start again at SHADOW |
 | Worker killed | unflushed evidence lost, which only delays promotion |
+| Process forks | the child reports only its own calls |
+| Fork while the store hangs | the child serves the old versions |
 | Bundle doesn't match the running code | function reported as unsupported and left alone |
 | Bug in `probation` | old version serves |
 
@@ -383,15 +401,19 @@ Things a reader of the code should know. Only the first could let a shadow run r
 real service.
 
 - **Where the check of live objects stops.** It looks 4 levels deep, at 50 items of each
-  container and at 5,000 objects. A client written in C that is hidden deeper than that,
-  and hands its work to a thread of its own, isn't noticed. Everything that goes through
-  Python's own sockets, files and queues is still refused.
+  container and at 5,000 objects, and not into the objects of libraries, except FastAPI's
+  `app.state`. A client written in C that is hidden from it, and hands its work to a thread
+  of its own, isn't noticed. Everything that goes through Python's own sockets, files and
+  queues is still refused.
 - **Changing a shared object in a way the static rules can't see.** `x = CACHE; x[k] = 1` is
   found. `helper(CACHE)`, where `helper` changes its argument, is not, and then the shadow
   run changes the live object.
 - **A cache below the function.** If a shadow run calls an `lru_cache` function that isn't
   itself on trial, its result stays in the live cache. It was computed from replayed
   answers, so it is what a live call would have stored, but it is stored earlier.
+- **Lines are proven, not cases.** If `due <= 0` becomes `due < 0`, the line with the
+  condition must run, but nobody checks that some call had `due == 0`. The two mistakes that
+  slip through in the [evaluation](EVALUATION.md) are of this kind.
 - **Order of dictionary keys.** `{"a": 1, "b": 2}` and `{"b": 2, "a": 1}` count as equal. If a
   service signs or hashes its JSON, that difference matters and isn't seen.
 - **Approval is coarse.** It covers every later difference of the same kind at the same

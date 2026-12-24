@@ -95,6 +95,19 @@ def nested_codes(code: types.CodeType) -> Iterable[types.CodeType]:
             yield from nested_codes(const)
 
 
+def signature(function: types.FunctionType) -> inspect.Signature:
+    """`inspect.signature`, also if an annotation names something that doesn't exist.
+
+    Python 3.14 evaluates annotations only when someone asks, as `inspect` does. A name that
+    is imported for type checkers only would raise a `NameError` here.
+    """
+    if sys.version_info >= (3, 14):
+        import annotationlib
+
+        return inspect.signature(function, annotation_format=annotationlib.Format.FORWARDREF)
+    return inspect.signature(function)
+
+
 def _rebuild(function: types.FunctionType, code: types.CodeType) -> types.FunctionType:
     copy = types.FunctionType(
         code, function.__globals__, function.__name__, function.__defaults__, function.__closure__
@@ -171,7 +184,7 @@ def redirect(
     function is covered. The dispatcher travels as a constant of the new code.
     """
     original = function.__code__
-    signature = inspect.signature(function)
+    shown = signature(function)
     had_signature = "__signature__" in function.__dict__
     template = _TEMPLATES["coroutine" if inspect.iscoroutinefunction(function) else "sync"]
     consts = tuple(dispatch if c == "PROBATION" else c for c in template.co_consts)
@@ -183,9 +196,9 @@ def redirect(
         co_firstlineno=original.co_firstlineno,
         co_freevars=original.co_freevars,
     )
-    function.__signature__ = signature  # type: ignore[attr-defined]
-    function.__code__ = code
+    function.__signature__ = shown  # type: ignore[attr-defined]
     _replaced[id(code)] = original
+    function.__code__ = code
 
     def undo() -> None:
         function.__code__ = original

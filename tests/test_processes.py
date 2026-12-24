@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import time
@@ -129,6 +130,35 @@ def test_a_rollback_reaches_every_worker(tmp_path: Path, spawn: Any) -> None:
     matched = store.load()[gid].matched
     assert matched >= calls_needed(0.05)
     assert [event for _, event, _ in history].count("advanced") == 2
+    store.close()
+
+
+needs_fork = pytest.mark.skipif(not hasattr(os, "fork"), reason="this system can't fork")
+
+
+@needs_fork
+def test_forked_processes_report_only_their_own_calls(tmp_path: Path, spawn: Any) -> None:
+    """Some servers load the application once and then fork their workers.
+
+    A fork copies what the parent has not reported yet. Reported by both, those calls would
+    count twice, and a function could be promoted with too little evidence.
+    """
+    (one,) = spawn("prefork", 25)
+    *children, parent = one.stdout.readline().split()
+    assert children == ["20"] * 25  # none of them hangs
+    store = SQLiteStore(tmp_path / "state.db")
+    (row,) = store.load().values()
+    assert row.matched == 25 * 20 + int(parent)
+    store.close()
+
+
+@needs_fork
+def test_a_fork_does_not_inherit_calls_in_progress(tmp_path: Path, spawn: Any) -> None:
+    (one,) = spawn("fork_in_canary")
+    assert one.stdout.readline() == "fine\n"
+    store = SQLiteStore(tmp_path / "state.db")
+    (row,) = store.load().values()
+    assert row.status == "canary"
     store.close()
 
 

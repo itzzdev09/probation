@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import importlib
 import json
 import os
 import sys
 import uuid
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -176,6 +178,36 @@ def test_composed_queries(start: Any, table: Table, conn: Any) -> None:
     assert compared(run) == (2, 1, 0)
     conn.commit()
     assert table.rows == [1, 2, 7]
+
+
+TEMPLATES = """
+def old(db, n, name):
+    return db.execute(t"SELECT {name}::text WHERE {n} > 0").fetchone()[0]
+
+def same(db, number, name):
+    return db.execute(t"SELECT  {str(name)}::text  WHERE {number} > 0").fetchone()[0]
+
+def other(db, n, name):
+    return db.execute(t"SELECT {name + '!' * n}::text WHERE {n} > 0").fetchone()[0]
+"""
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="template strings are new in 3.14")
+def test_template_strings(
+    start: Any, conn: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "templates_314.py").write_text(TEMPLATES, encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    queries = importlib.import_module("templates_314")
+    probation.trial(old=queries.old)(queries.same)
+    probation.trial(old=queries.old)(queries.other)
+    run = start(packages=["templates_314"])
+    assert queries.same(conn, 1, "O'Brien") == queries.other(conn, 1, "O'Brien") == "O'Brien"
+    assert compared(run, "same") == (1, 0, 0)
+    assert compared(run, "other") == (0, 1, 0)
+    (cluster,) = run.store.clusters()
+    assert "SELECT {}::text WHERE {} > ?" in cluster.summary
+    assert "Brien" not in cluster.summary + json.dumps(cluster.example)
 
 
 def test_huge_results_are_inconclusive_for_that_call_only(start: Any, conn: Any) -> None:

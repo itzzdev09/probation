@@ -118,6 +118,31 @@ def _text(query: Any) -> str:
     return _reflowed(query)
 
 
+def _split(query: Any, params: Any) -> tuple[str, Any]:
+    """The text of a statement and the values that go with it."""
+    if type(query).__name__ != "Template":
+        return _text(query), params
+    values: list[Any] = []
+    return _reflowed(_template(query, values)), (values, params)
+
+
+def _template(query: Any, values: list[Any]) -> str:
+    """A template string, new in Python 3.14: t"... WHERE id = {number}"."""
+    text = ""
+    for part in query:
+        if isinstance(part, str):
+            text += part
+        elif type(part.value) is type(query):
+            text += _template(part.value, values)
+        elif isinstance(part.value, sql.Composable):
+            text += _composed(part.value)
+        else:
+            how = f":{part.format_spec}" if part.format_spec else ""
+            text += "{" + (f"!{part.conversion}" if part.conversion else "") + how + "}"
+            values.append(part.value)
+    return text
+
+
 def _reflowed(query: str) -> str:
     """Reflowing a statement is not a change, unless the spaces are inside quotes."""
     if "--" in query or "/*" in query or "$" in query:  # comments and dollar quotes: leave it
@@ -155,7 +180,7 @@ def _dirty(frame: Frame) -> WeakKeyDictionary[Any, Any]:
 
 
 def _start(frame: Frame, cursor: Any, query: Any, params: Any, many: bool) -> Entry:
-    text = _text(query)
+    text, params = _split(query, params)
     write = _is_write(text)
     if write:
         _dirty(frame)[cursor.connection] = True

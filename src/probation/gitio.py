@@ -53,21 +53,31 @@ class Repo:
         return done.stdout
 
     def commit(self, name: str) -> str:
-        return self._git("rev-parse", "--verify", f"{name}^{{commit}}").strip()
+        try:
+            return self._git("rev-parse", "--verify", f"{name}^{{commit}}").strip()
+        except ProbationError:
+            raise ProbationError(f"there is no commit {name} in this repository") from None
 
     def merge_base(self, base: str, head: str) -> str:
-        return self._git("merge-base", base, head).strip()
+        ours = self.commit(base)
+        try:
+            return self._git("merge-base", ours, head).strip()
+        except ProbationError:
+            raise ProbationError(
+                f"{base} and {head} have no commit in common; "
+                "if this clone is shallow, fetch the whole history"
+            ) from None
 
     def python_files(self, commit: str) -> list[str]:
         listing = self._git("ls-tree", "-r", "-z", "--name-only", commit)
         return [name for name in listing.split("\0") if name.endswith(".py")]
 
-    def read(self, commit: str, paths: Iterable[str]) -> dict[str, str]:
+    def read(self, commit: str, paths: Iterable[str]) -> dict[str, bytes]:
         """File contents at a commit, fetched in one process."""
         paths = list(paths)
         request = "".join(f"{commit}:{p}\n" for p in paths).encode()
         out = self._raw("cat-file", "--batch", data=request)
-        contents: dict[str, str] = {}
+        contents: dict[str, bytes] = {}
         position = 0
         for path in paths:
             end = out.index(b"\n", position)
@@ -75,8 +85,7 @@ class Repo:
             position = end + 1
             if len(header) == 3 and header[1] == b"blob":
                 size = int(header[2])
-                text = out[position : position + size].decode("utf-8", "replace")
-                contents[path] = text.replace("\r\n", "\n")
+                contents[path] = out[position : position + size]
                 position += size + 1
         return contents
 

@@ -129,7 +129,10 @@ class Release:
 
 
 class StateStore(Protocol):
-    """Everything the runtime and the CLI need. Methods raise `StoreUnavailable`."""
+    """Everything the runtime and the CLI need. Methods raise `StoreUnavailable`.
+
+    `close` is also called before a process forks. The next use must connect again.
+    """
 
     def announce(self, release: Release) -> None: ...
     def latest(self) -> Release | None: ...

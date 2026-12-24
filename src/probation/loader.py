@@ -10,6 +10,7 @@ import hashlib
 import inspect
 import types
 from collections.abc import Iterable
+from importlib.util import decode_source
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -126,7 +127,7 @@ def _defaults(
     def value(name: str, node: ast.expr) -> Any:
         # Reuse the live object if it is the same expression, so sentinels keep working.
         try:
-            current = inspect.signature(live).parameters.get(name)
+            current = versions.signature(live).parameters.get(name)
             text = ast.dump(node)
             if current is not None and _live_default_text(live).get(name) == text:
                 return current.default
@@ -170,15 +171,15 @@ def load_member(
     path = inspect.getsourcefile(module)
     if path is None:
         raise Unsupported("the module has no source file")
-    current = parse_module(name, path, Path(path).read_text(encoding="utf-8"))
+    current = parse_module(name, path, decode_source(Path(path).read_bytes()))
     function = current.functions.get(qualname)
     if function is None or fingerprint(function) != entry.new:
         raise Unsupported("the running code is not the code the bundle was built for")
     old_module = parse_module(name, path, release.sources[entry.source])
     live, owner = find_live(module, qualname)
     member = make_member(fid, group, old_module, current, qualname, live, owner)
-    versions = (member.old.plain, member.new.plain)
-    member.look = functools.partial(live_effects, versions, rules, packages, owner, entry.uses)
+    both = (member.old.plain, member.new.plain)
+    member.look = functools.partial(live_effects, both, rules, packages, owner, entry.uses)
     problem = member.look()
     if problem is not None:
         raise Unsupported(problem)

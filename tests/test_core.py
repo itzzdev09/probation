@@ -248,6 +248,53 @@ def test_a_bug_in_probation_never_reaches_the_caller(start: Any, monkeypatch: An
     assert group(run, "f").row.matched == 0
 
 
+def test_a_difference_survives_an_error_in_the_store(start: Any, monkeypatch: Any) -> None:
+    def old(x: int) -> int:
+        return x
+
+    @probation.trial(old=old)
+    def f(x: int) -> int:
+        return -x
+
+    def broken(*args: Any) -> None:
+        raise ValueError("a bug")
+
+    run = start()
+    with monkeypatch.context() as patch:
+        patch.setattr(run.store, "record", broken)
+        assert f(1) == 1
+        with pytest.raises(ValueError, match="a bug"):
+            run.drain()
+    run.drain()
+    assert group(run, "f").row.mismatched == 1
+
+
+def test_a_value_that_wants_to_exit_does_not_stop_the_comparisons(start: Any) -> None:
+    class Rude:
+        def __init__(self) -> None:
+            self.n = 1
+
+        def __hash__(self) -> int:
+            return 1
+
+        def __eq__(self, other: object) -> bool:
+            raise SystemExit
+
+    def old(x: Any) -> Any:
+        return {x}
+
+    @probation.trial(old=old)
+    def f(x: Any) -> Any:
+        return {x}
+
+    run = start()
+    f(Rude())
+    f(1)
+    run.drain()
+    row = group(run, "f").row
+    assert (row.matched, row.mismatched, row.inconclusive) == (1, 0, 1)
+
+
 def test_shadow_that_loops_forever_is_stopped(start: Any) -> None:
     def old(n: int) -> int:
         return n
@@ -289,6 +336,23 @@ def test_shadow_stuck_in_c_code_is_abandoned(start: Any) -> None:
     assert run.stats["abandoned threads"] == 1
     assert row.compared == 0
     assert "hung in" in row.held
+
+
+def test_a_shadow_thread_that_ended_is_replaced(start: Any) -> None:
+    def old(n: int) -> int:
+        return n
+
+    @probation.trial(old=old)
+    def f(n: int) -> int:
+        return n + 0
+
+    run = start()
+    run.jobs.put(None)  # tells the thread to end
+    run.worker.thread.join(10)
+    assert f(1) == 1
+    assert run.drain()
+    assert group(run, "f").row.matched == 1
+    assert run.disabled is None
 
 
 def test_full_queue_drops_work_instead_of_blocking(start: Any) -> None:
@@ -375,7 +439,7 @@ def test_full_capture_is_opt_in(start: Any) -> None:
     run = start(capture="full")
     shout("bob")
     run.drain()
-    assert run.store.clusters()[0].example["input"] == {"name": "'bob'"}
+    assert run.store.clusters()[0].example["input"]["name"] == "'bob'"
 
 
 def test_clock_random_and_uuid_are_replayed(start: Any) -> None:

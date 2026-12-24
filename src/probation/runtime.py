@@ -39,13 +39,15 @@ log = logging.getLogger("probation")
 
 # Bound now, before the clock adapter replaces them.
 _perf_counter, _monotonic = perf_counter, monotonic
-_random = random.Random().random  # private, so the application's own sequence is untouched
+_generator = random.Random()  # private, so the application's own sequence is untouched
+_random = _generator.random
 
 _OLD, _NEW = Version.OLD, Version.NEW
 SERVE_OLD, SERVE_BOTH, SERVE_NEW = 0, 1, 2
 
 _UNSET = object()  # value of a context variable that has none
-MAX_ABANDONED = 2  # hung shadow threads tolerated per process
+MAX_ABANDONED = 2  # shadow threads a process may lose before it stops comparing
+_FORK_PATIENCE = 5.0  # seconds a fork may wait for the state thread; it needs milliseconds
 _BASELINE = 512  # served-version durations kept for the slow-canary check
 
 
@@ -82,6 +84,7 @@ class Group:
 
     def __init__(self, group_id: str) -> None:
         self.id = group_id
+        self.family = group_id  # the same for all linked groups, so users are split alike
         self.members: list[Member] = []
         self.lines: set[tuple[str, int, int]] = set()
         # Read on every call, written by the supervisor.
@@ -145,7 +148,8 @@ class Runtime:
         self.refilled = _monotonic()
         self.wake = threading.Event()
         self.messages: collections.deque[str] = collections.deque(maxlen=100)
-        self.tick_lock = threading.Lock()
+        self.tick_lock = threading.Lock()  # held while the store is in use
+        self.forking = 0  # the thread that is about to fork and has the lock
         self.stopping = False
         self.supervisor: threading.Thread | None = None
 
@@ -160,7 +164,11 @@ class Runtime:
         self._tick(flush=False)
         self._start_threads()
         if hasattr(os, "register_at_fork"):
-            os.register_at_fork(after_in_child=self._after_fork)
+            os.register_at_fork(
+                before=self._before_fork,
+                after_in_parent=self._after_fork_in_parent,
+                after_in_child=self._after_fork_in_child,
+            )
 
     def _start_threads(self) -> None:
         self.worker = Worker(self.jobs, self._judge_job)
@@ -170,18 +178,49 @@ class Runtime:
         )
         self.supervisor.start()
 
-    def _after_fork(self) -> None:
-        if not self.stopping:  # threads and SQLite handles don't survive a fork
-            self.store.close()
-            self.jobs = queue.Queue(maxsize=self.policy.queue_size)
-            self.wake = threading.Event()
-            self.tick_lock = threading.Lock()
-            after_fork()
-            for group in self.groups.values():
-                group.lock = threading.Lock()
+    def _before_fork(self) -> None:
+        """Finish with the store. SQLite connections must not be carried into another process,
+        and if the state thread were inside SQLite now, its locks would stay locked there."""
+        if not self.stopping and self.tick_lock.acquire(timeout=_FORK_PATIENCE):
+            self.forking = threading.get_ident()
+            self.store.close()  # the next use connects again
+
+    def _after_fork_in_parent(self) -> None:
+        if self.forking == threading.get_ident():
+            self.forking = 0
+            self.tick_lock.release()
+
+    def _after_fork_in_child(self) -> None:
+        if self.stopping:
+            return
+        ready = self.forking == threading.get_ident()
+        # Only the forking thread lives on. What the others were doing is the parent's
+        # business, and the parent also reports what this process has seen until now.
+        self.forking = 0
+        self.tick_lock, self.wake = threading.Lock(), threading.Event()
+        self.jobs = queue.Queue(maxsize=self.policy.queue_size)
+        self.abandoned, self.disabled = 0, None
+        self.stats.clear()
+        self.messages.clear()
+        _generator.seed()
+        after_fork()
+        for group in self.groups.values():
+            group.lock = threading.Lock()
+            now = group.evidence
+            group.evidence = Evidence(now.epoch, now.stage, now.step)
+            group.running, group.paused = {}, 0
+        if ready:
             self._start_threads()
+            return
+        # A thread of the parent was using the store, so here it may not even be closed.
+        self.stopping = True
+        for group in self.groups.values():
+            self.roll_back(group, "forked while the state was in use")
+        log.warning("probation: forked while the state was in use; serving the old versions")
 
     def stop(self) -> None:
+        if self.stopping:
+            return
         self.stopping = True
         self.wake.set()
         if self.supervisor is not None:
@@ -298,7 +337,7 @@ class Runtime:
         key = STICKY.get()
         if key is None:
             return _NEW if _random() < group.share else _OLD
-        return _NEW if bucket(group.id, key) < group.share else _OLD
+        return _NEW if bucket(group.family, key) < group.share else _OLD
 
     def _prepare(self, member: Member, args: Any, kwargs: Any) -> tuple[Version, Job | None]:
         """Route one call and, if it is sampled, copy its input. Never raises."""
@@ -507,7 +546,7 @@ class Runtime:
         started = _perf_counter()
         try:
             self._judge(job, worker)
-        except Exception:
+        except BaseException:  # the application's own __eq__ may raise anything
             self._internal_error("judge")
             if not worker.abandoned:
                 self._inconclusive(job.member.group, "internal error")
@@ -779,7 +818,7 @@ class Runtime:
 
     def _flush(self) -> None:
         for group in self.groups.values():
-            for other in group.links:
+            for other in tuple(group.links):
                 if group.row is None or other not in group.row.links:
                     self.store.link(group.id, other)
             with group.lock:
@@ -792,7 +831,7 @@ class Runtime:
                 group.evidence = Evidence(evidence.epoch, evidence.stage, evidence.step)
             try:
                 self.store.record(group.id, evidence)
-            except StoreUnavailable:
+            except BaseException:  # whatever it was, a difference must never get lost
                 with group.lock:
                     _merge(evidence, group.evidence)
                     group.evidence = evidence
@@ -845,8 +884,9 @@ class Runtime:
             return bool(proven - group.evidence.lines)
 
     def _refresh_mode(self, group: Group) -> None:
-        stage = group.stage
-        for other in group.links:
+        stage, links = group.stage, tuple(group.links)  # other threads may add links
+        group.family = min((group.id, *links))
+        for other in links:
             linked = self.groups.get(other)
             if linked is not None and linked.stage == SHADOW:
                 stage = SHADOW
@@ -856,6 +896,8 @@ class Runtime:
             group.mode = SERVE_OLD
         elif stage == PROMOTED:
             group.mode = SERVE_NEW
+        elif self.disabled is not None:
+            group.mode = SERVE_OLD  # nothing here can check the new version any more
         else:
             group.mode = SERVE_BOTH
         comparing = group.rolled_back is None and not group.held and self.disabled is None
@@ -880,11 +922,11 @@ class Runtime:
             longest = max(list(group.baseline), default=0.0)
             limit = max(self.policy.max_time_limit, longest * self.policy.slowdown_limit)
             if _perf_counter() - started > limit:
-                self.roll_back(group, f"a canary call was still running after {limit:.0f} seconds")
+                self.roll_back(group, f"a canary call was still running after {limit:.3g} seconds")
 
     def _watch_worker(self) -> None:
         worker = self.worker
-        if worker is None or not worker.overdue(grace=0.5):
+        if worker is None or (worker.thread.is_alive() and not worker.overdue(grace=0.5)):
             return
         # Python can't stop a thread. Leave it behind; its effects stay blocked for good.
         job = worker.current
@@ -896,7 +938,8 @@ class Runtime:
             self._unjudged(job, "shadow run hung")
             self._unpause(job)
         if self.abandoned >= MAX_ABANDONED:
-            self.disabled = "too many shadow runs hung"
+            self.disabled = "lost too many shadow threads"
+            self._say(f"{self.disabled}; this process serves the old versions from now on")
             for group in self.groups.values():
                 self._refresh_mode(group)
             self.worker = None
@@ -948,4 +991,4 @@ def bucket(group: str, key: str) -> float:
 
 def parameter_names(function: types.FunctionType) -> tuple[str, ...]:
     kinds = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
-    return tuple(n for n, p in inspect.signature(function).parameters.items() if p.kind in kinds)
+    return tuple(n for n, p in versions.signature(function).parameters.items() if p.kind in kinds)

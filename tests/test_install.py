@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import queue
+import sys
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -42,7 +43,8 @@ def release(project: Project, tmp_path: Path) -> Any:
 
 
 def serve(run: Any, version: str) -> None:
-    """Put every group in a stage where `version` serves."""
+    """Put every group in a stage where `version` serves, and keep it there."""
+    run._refresh_mode = lambda group: None  # the state thread would undo it
     for g in run.groups.values():
         g.mode = 2 if version == "new" else 0
 
@@ -296,6 +298,40 @@ def test_places_of_module_level_objects(project: Project) -> None:
     ]
 
 
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="annotations are evaluated at once")
+def test_annotations_that_only_type_checkers_can_evaluate(release: Callable[..., Any]) -> None:
+    text = """
+        from typing import TYPE_CHECKING
+        if TYPE_CHECKING:
+            from decimal import Decimal
+        def f(n: Decimal, by: int = 2) -> Decimal: return n * by
+        """
+    app, run = release(text, text.replace("n * by", "by * n"))
+    assert not run.unsupported
+    assert app.f(2) == 4
+    run.drain()
+    assert group(run, ":f").row.matched == 1
+
+
+def test_generic_functions_and_classes(release: Callable[..., Any]) -> None:
+    text = """
+        def first[T](items: list[T]) -> T: return items[0]
+        class Box[T]:
+            def __init__(self, item: T): self.item = item
+            def get(self) -> T: return self.item
+        """
+    new = text.replace("items[0]", "list(items)[0]").replace(
+        "return self.item", "return self.item or 0"
+    )
+    app, run = release(text, new)
+    assert not run.unsupported
+    assert app.first([3, 4]) == 3
+    assert app.Box(5).get() == 5
+    run.drain()
+    assert group(run, ":first").row.matched == 1
+    assert group(run, ":Box.get").row.matched == 1
+
+
 def test_an_internal_error_does_not_stop_the_application(
     release: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -322,6 +358,7 @@ def test_groups_missed_by_the_plan_are_linked_when_seen(release: Callable[..., A
     run.drain()
     a, b = group(run, ":a"), group(run, ":b")
     assert a.row.links == (b.id,)
+    assert a.family == b.family  # so a user gets the new version of both or of neither
     run.store.rollback(b.id, "test")
     run._tick(flush=True)
     assert a.rolled_back == "test"

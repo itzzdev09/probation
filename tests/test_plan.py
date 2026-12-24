@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
 
+from probation.errors import ProbationError
 from probation.loader import fingerprint
-from probation.source import parse_module
+from probation.plan import Config
+from probation.source import changed_lines, parse_module
 
 from .conftest import Project
 
@@ -272,6 +275,165 @@ def test_a_file_that_cannot_be_read_is_named(project: Project) -> None:
     assert reasons(plan, "f") == (
         "uses shop.broken.helper, which is not in the files that could be read"
     )
+
+
+def test_every_definition_of_a_name_is_compared(project: Project) -> None:
+    code = """
+        from functools import singledispatch
+        class Cart:
+            @property
+            def total(self): return self._total
+            @total.setter
+            def total(self, value): self._total = value
+        @singledispatch
+        def show(x): return "?"
+        @show.register
+        def _(x: int): return "int"
+        @show.register
+        def _(x: str): return "str"
+        """
+    project.commit(app=code)
+    project.commit(app=code.replace("return self._total", "return 0").replace('"int"', '"n"'))
+    plan = project.plan()
+    assert [c.id for c in plan.changes] == ["app:Cart.total", "app:_"]
+    assert reasons(plan, "Cart.total") == "is defined more than once under this name"
+
+
+def test_functions_inside_blocks_of_a_module(project: Project) -> None:
+    code = """
+        import contextlib, sys
+        for _ in range(1):
+            def in_for(): return 1
+        while True:
+            def in_while(): return 1
+            break
+        match sys.platform:
+            case "none": pass
+            case _:
+                def in_match(): return 1
+        try:
+            pass
+        except* ValueError: pass
+        else:
+            def in_try(): return 1
+        with contextlib.suppress(ImportError):
+            import shutil
+            def in_with(): return shutil.rmtree
+        """
+    project.commit(app=code)
+    project.commit(app=code.replace("return 1", "return 2").replace("return sh", "return 0 or sh"))
+    plan = project.plan()
+    assert supported(plan) == ["in_for", "in_while", "in_match", "in_try"]
+    assert reasons(plan, "in_with").startswith("uses shutil")
+    assert plan.values == []
+
+
+def test_statements_outside_functions_are_named(project: Project) -> None:
+    code = """
+        '''Old words.'''
+        from typing import TYPE_CHECKING
+        import logging
+        def f(): return 1
+        logging.basicConfig(level=10)
+        """
+    project.commit(app=code, other=code)
+    imports = "import logging\n        if TYPE_CHECKING:\n            import decimal"
+    project.commit(
+        app=code.replace("level=10", "level=20"),
+        other=code.replace("Old", "New").replace("import logging", imports),
+    )
+    assert project.plan().values == ["app:<module>"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "count"),
+    [
+        ("if x: a()\nelse: b()", "if x:\n a()\n b()", 2),
+        ("for i in x: a()\nelse: b()", "for i in x:\n a()\n b()", 2),
+        ("try: a()\nexcept E: b()\nelse: c()", "try: a()\nexcept E: b()\nfinally: c()", 2),
+        ("if x: return 1\nelse: return 2", "if x: return 2\nelse: return 1", 4),
+        ("match x:\n case 1: a()\n case 2: b()", "match x:\n case 1:\n  a()\n  b()", 2),
+        ("if x: a()\nif y: b()", "if x:\n a()\n b()", 2),
+        ("if x: a()\nif y:\n if z:\n  b()", "if x:\n a()\n if z:\n  b()", 5),
+        ("if x:\n a()\n b()", "if not x:\n a()\n b()", 2),
+        ("if x: a()\nelse: b()", "if x:\n  a()  # one\nelse:\n  b()", 0),
+    ],
+)
+def test_moving_a_statement_to_another_block_is_a_change(old: str, new: str, count: int) -> None:
+    def parsed(body: str) -> Any:
+        text = "def f(x):\n" + "".join(f"    {line}\n" for line in body.splitlines())
+        return parse_module("m", "m.py", text).functions["f"].node
+
+    removed, added = changed_lines(parsed(old), parsed(new))
+    assert len(removed) + len(added) == count
+
+
+@pytest.mark.parametrize(
+    ("start", "encoding"), [("\ufeff", "utf-8"), ("# coding: latin-1\n", "latin-1")]
+)
+def test_files_are_decoded_as_python_decodes_them(
+    project: Project, start: str, encoding: str
+) -> None:
+    for word in ("été", "hiver"):
+        text = f"{start}def f(): return {word!r}\r\n"
+        (project.root / "app.py").write_bytes(text.encode(encoding))
+        project.commit()
+    (change,) = project.plan().on_probation
+    assert "'été'" in change.old_module.source
+    assert "\r" not in change.old_module.source
+
+
+def test_files_that_no_import_can_name(project: Project) -> None:
+    code = "def f(): return 1\n"
+    project.commit(**{"billing-api__app": code, "billing-api__same": code, "shop__a": code})
+    project.commit(**{"billing-api__app": code + "\n", "shop__a": code.replace("1", "2")})
+    plan = project.plan()
+    assert supported(plan) == ["f"]
+    assert plan.unnamed == ["billing-api/app.py"]
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ((), ["app", "tools.build"]),  # `src` and the top of the repository
+        ((".",), ["src.app", "tools.build"]),
+        (("./src/",), ["app"]),
+        (("src", "."), ["app", "tools.build"]),
+    ],
+)
+def test_source_folders(project: Project, source: tuple[str, ...], found: list[str]) -> None:
+    project.commit(src__app="def f(): return 1", tools__build="def f(): return 1")
+    project.commit(src__app="def f(): return 2", tools__build="def f(): return 2")
+    changes = project.plan(config=Config(source=source)).changes
+    assert [c.id.partition(":")[0] for c in changes] == found
+
+
+@pytest.mark.parametrize(
+    ("settings", "problem"),
+    [
+        ('source = "src"', "source must be a list of strings"),
+        ('sources = ["src"]', "unknown [tool.probation] settings: sources"),
+        ("source = [", "can't read"),
+    ],
+)
+def test_mistakes_in_the_settings_are_reported(
+    project: Project, settings: str, problem: str
+) -> None:
+    (project.root / "pyproject.toml").write_text(f"[tool.probation]\n{settings}\n")
+    project.commit(src__app="def f(): return 1")
+    project.commit(src__app="def f(): return 2")
+    with pytest.raises(ProbationError, match=re.escape(problem)):
+        project.plan()
+
+
+def test_commits_that_cannot_be_compared(project: Project) -> None:
+    project.commit(app="def f(): return 1")
+    with pytest.raises(ProbationError, match="there is no commit origin/main"):
+        project.plan("origin/main")
+    project.git("checkout", "-q", "--orphan", "other")
+    project.commit(app="def f(): return 2")
+    with pytest.raises(ProbationError, match="fetch the whole history"):
+        project.plan("main")
 
 
 def test_only_database_migrations_are_left_out(project: Project) -> None:

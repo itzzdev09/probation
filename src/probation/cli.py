@@ -86,14 +86,24 @@ def _make(args: argparse.Namespace) -> tuple[Plan, Config]:
     config = Config.load(repo.root)
     older: dict[str, str] = {}
     if args.carry:
-        promoted: list[str] = []
-        if args.promoted:
-            with open(args.promoted, encoding="utf-8") as file:
-                groups = json.load(file)["groups"]
-            promoted = [g["id"] for g in groups if g["status"] == "promoted"]
-        older = Bundle.read(args.carry).unfinished(promoted)
+        older = Bundle.read(args.carry).unfinished(_promoted(args.promoted))
     plan = make_plan(repo, args.base, args.head, config=config, only_ai=args.only_ai, older=older)
+    if plan.empty:  # an empty plan would look like a safe one
+        raise ProbationError(f"[tool.probation] source: no Python files in {', '.join(plan.empty)}")
     return plan, config
+
+
+def _promoted(status: str | None) -> list[str]:
+    if status is None:
+        return []
+    try:
+        with open(status, encoding="utf-8") as file:
+            groups = json.load(file)["groups"]
+        return [g["id"] for g in groups if g["status"] == "promoted"]
+    except (OSError, ValueError, LookupError, TypeError) as exc:
+        raise ProbationError(
+            f"{status} is not the output of `probation status --json`: {exc}"
+        ) from exc
 
 
 def _plan(args: argparse.Namespace) -> int:
@@ -104,7 +114,12 @@ def _plan(args: argparse.Namespace) -> int:
         print(plan_markdown(plan))
     else:
         print(_plan_text(plan))
-    return 1 if args.strict and (plan.unsupported or plan.values or plan.unparsed) else 0
+    return 1 if args.strict and _uncovered(plan) else 0
+
+
+def _uncovered(plan: Plan) -> list[str]:
+    """Changes that reach users without probation, apart from new functions."""
+    return [c.id for c in plan.unsupported] + plan.values + plan.unparsed + plan.unnamed
 
 
 def _build(args: argparse.Namespace) -> int:
@@ -135,6 +150,8 @@ def _plan_json(plan: Plan) -> dict[str, Any]:
         "skipped": plan.skipped,
         "carried": plan.carried,
         "unparsed": plan.unparsed,
+        "unnamed": plan.unnamed,
+        "uncovered": _uncovered(plan),
     }
 
 
@@ -175,11 +192,13 @@ def _notes(plan: Plan) -> list[tuple[str, list[str]]]:
         ("New functions: no old version to compare with", plan.new_functions),
         ("Skipped by configuration or --only-ai", plan.skipped),
         ("Files that can't be parsed: not covered", plan.unparsed),
+        ("Changed files that no import can name: not covered; set `source`", plan.unnamed),
     ]
     return [(title, items) for title, items in notes if items]
 
 
 COMMENT_MARKER = "<!-- probation-plan -->"
+_COMMENT_LIMIT = 60_000  # GitHub refuses comments with more than 65,536 characters
 
 
 def plan_markdown(plan: Plan) -> str:
@@ -216,7 +235,13 @@ def plan_markdown(plan: Plan) -> str:
         lines += ["", "</details>"]
     if not plan.changes and not plan.values:
         lines += ["", "No existing function changed its behaviour-relevant code."]
-    return "\n".join(lines)
+    text = "\n".join(lines)
+    if len(text) > _COMMENT_LIMIT:
+        text = text[:_COMMENT_LIMIT].rpartition("\n")[0]
+        if text.count("<details>") > text.count("</details>"):
+            text += "\n\n</details>"
+        text += "\n\nThis is not all: `probation plan` shows the rest."
+    return text
 
 
 # -- state -------------------------------------------------------------------------
