@@ -5,8 +5,7 @@ the new version is tested on the same live calls. The new version takes over
 only after enough evidence, and is rolled back automatically if it misbehaves.
 
 This document covers what already exists, how the tool works, what can go wrong,
-and what was rejected. Measured results are in the [README](../README.md) and
-[`eval/`](../eval).
+and what was rejected. Measured results are in [EVALUATION.md](EVALUATION.md).
 
 ## 1. What already exists
 
@@ -62,6 +61,21 @@ the places where the parts interact.
                                          └────────────┴─ any time ──► ROLLED BACK
 ```
 
+### How changes are found
+
+Both commits are read from git, never checked out or imported. A function has changed
+if its *normal form* has: its syntax tree without comments, docstrings and formatting.
+The normal form is the same in every Python version, so a bundle built on 3.14 fits an
+application on 3.12. Its hash tells the runtime whether the code it finds is the code
+the bundle was built for.
+
+What a function can reach is worked out from the source: imports, annotations,
+constructors, `super()`, `with`. A method call on an object of unknown type is linked to
+every method of that name in the application. Too many links only cost coverage; a
+missing one is caught at run time. Every refusal shows the chain, and says "may call" if
+it rests on such a guess: `may call app.mail:send (through app.orders:confirm), which
+uses smtplib, which sends email`.
+
 ### How calls are intercepted
 
 At install time the function object's `__code__` is replaced by a small
@@ -103,8 +117,11 @@ hooks. So there are several layers:
 1. **Plan.** The functions a changed function can reach are scanned. A reference
    to a library that has no adapter and isn't on the safe list denies shadowing,
    with the reason. Unknown means no.
-2. **Install.** The same check runs on the real objects, since a global may hold
-   an open file or a raw connection.
+2. **Live objects.** The same check runs on the real objects behind the names,
+   since a global may hold an open file, a raw connection or a lock that live calls
+   wait for. Applications also create clients at startup or on first use, so the
+   check is repeated before every shadow run. The plan lists the module-level objects
+   to look at. Objects are judged by their type, without running their code.
 3. **Run time, Python.** Adapters replay `httpx`, `psycopg`, clock, random and
    UUID calls. Everything else that writes is refused: an audit hook, plus patches
    on socket methods, asyncio transports, `os.write`, queues and thread starts.
@@ -359,3 +376,31 @@ state on one host, a CLI, and a GitHub Action that comments on pull requests.
 
 Out: generators, brand-new functions, functions that change global state,
 multi-host state, other languages, a dashboard. These are reported, not skipped.
+
+## 8. Known gaps
+
+Things a reader of the code should know. Only the first could let a shadow run reach a
+real service.
+
+- **Where the check of live objects stops.** It looks 4 levels deep, at 50 items of each
+  container and at 5,000 objects. A client written in C that is hidden deeper than that,
+  and hands its work to a thread of its own, isn't noticed. Everything that goes through
+  Python's own sockets, files and queues is still refused.
+- **Changing a shared object in a way the static rules can't see.** `x = CACHE; x[k] = 1` is
+  found. `helper(CACHE)`, where `helper` changes its argument, is not, and then the shadow
+  run changes the live object.
+- **A cache below the function.** If a shadow run calls an `lru_cache` function that isn't
+  itself on trial, its result stays in the live cache. It was computed from replayed
+  answers, so it is what a live call would have stored, but it is stored earlier.
+- **Order of dictionary keys.** `{"a": 1, "b": 2}` and `{"b": 2, "a": 1}` count as equal. If a
+  service signs or hashes its JSON, that difference matters and isn't seen.
+- **Approval is coarse.** It covers every later difference of the same kind at the same
+  place, for example "`result['total']` got smaller", not only the example that was shown.
+- **New `__init__`, old objects.** If a change adds an attribute in `__init__` and reads it in
+  a method, the shadow run of the method sees an object made by the old `__init__`. That is
+  reported as a difference and blocks, although the release as a whole is fine.
+- **The plan is a prediction.** It can't know the type of an argument without annotation.
+  If that turns out to be something uncontrolled, the old version keeps serving and
+  `status` shows why.
+- **Left out of the plan:** tests, docs, examples, `setup.py` and database migrations.
+  `exclude` in `pyproject.toml` adds more.

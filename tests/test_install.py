@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import queue
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -13,7 +14,7 @@ from typing import Any
 import pytest
 
 import probation
-from probation import Policy
+from probation import Policy, loader
 from probation.bundle import Bundle
 
 from .conftest import FAST, Project, group
@@ -217,6 +218,54 @@ def test_live_objects_are_checked_at_install(
         base + "def f(n):\n    return n + len(HOLDER)\n",
     )
     assert reason in run.unsupported["app:f"]
+
+
+def test_the_plan_says_which_objects_to_watch(project: Project, tmp_path: Path) -> None:
+    """The queue is made at startup, in another module, and used by a method."""
+    project.commit(
+        state="jobs = None",
+        app="""
+            class Sender:
+                def send(self, n):
+                    import state
+                    if state.jobs is not None:
+                        state.jobs.put(n)
+            SENDER = Sender()
+            def f(n):
+                SENDER.send(n)
+                return n
+            """,
+    )
+    code = (project.root / "app.py").read_text(encoding="utf-8")
+    project.commit(app=code.replace("return n", "return n + 0"))
+    bundle = tmp_path / "bundle.json"
+    Bundle.from_plan(project.plan()).write(bundle)
+    app, state = importlib.import_module("app"), importlib.import_module("state")
+    run = probation.install(bundle, store=tmp_path / "s.db", policy=Policy(**FAST))
+    try:
+        assert app.f(1) == 1
+        run.drain()
+        assert run.stats["matched"] == 1
+        state.jobs = queue.SimpleQueue()
+        assert app.f(2) == 2
+        run.drain()
+        assert state.jobs.qsize() == 1  # from the live call only
+        held = group(run, ":f").held
+        assert held == "may use state.jobs, which is a queue shared with live calls"
+    finally:
+        probation.stop()
+
+
+def test_an_internal_error_does_not_stop_the_application(
+    release: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: Any) -> Any:
+        raise ZeroDivisionError("a bug in probation")
+
+    monkeypatch.setattr(loader, "load_old", broken)
+    app, run = release("def f(): return 1", "def f(): return 2")
+    assert app.f() == 2
+    assert run.unsupported == {"app:f": "internal error: ZeroDivisionError: a bug in probation"}
 
 
 def test_groups_missed_by_the_plan_are_linked_when_seen(release: Callable[..., Any]) -> None:

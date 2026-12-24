@@ -60,6 +60,7 @@ class Member:
     names: tuple[str, ...]  # positional parameter names
     defaults: tuple[str, ...]  # parameters whose default changed
     group: Group = field(repr=False)
+    look: Callable[[], str | None] = lambda: None  # finds what shadow runs may not touch
 
     def runnable(self, version: Version) -> versions.Runnable:
         return self.old if version is _OLD else self.new
@@ -519,6 +520,10 @@ class Runtime:
     def _judge(self, job: Job, worker: Worker) -> None:
         group = job.member.group
         primary = job.outcome
+        problem = job.member.look()
+        if problem is not None:
+            self._hold(group, problem)
+            return self._unjudged(job, problem)
         try:
             other = self._replay(job, job.version.other, worker)
         except SnapshotError as exc:

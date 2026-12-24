@@ -2,6 +2,9 @@
 
 The plan works from source, where `db = connect()` may hide anything. Here we can see
 that a global holds an open file, a raw connection, or a lock that live calls wait for.
+
+Objects are judged by `type(value)`, never with `isinstance`, which also asks the object
+for its `__class__`. A lazy proxy answers that by running the application's own code.
 """
 
 from __future__ import annotations
@@ -14,13 +17,15 @@ import queue
 import sys
 import threading
 import types
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextvars import ContextVar
 from typing import Any
 
+from .context import inspecting
+from .errors import Incomparable
 from .rules import Rules
 from .snapshot import slot_names
-from .versions import nested_codes
+from .versions import nested_codes, own_code
 
 _LOCKS = (
     type(threading.Lock()), type(threading.RLock()), threading.Condition, threading.Semaphore,
@@ -28,23 +33,70 @@ _LOCKS = (
     asyncio.Condition, asyncio.Barrier,
 )  # fmt: skip
 
-# C modules behind safe standard library ones.
+# C modules behind safe standard library ones. Open files are found by `_shared`.
 _SAFE_C = frozenset(
-    {"_thread", "_contextvars", "_asyncio", "_random", "_struct", "_hashlib", "_weakref",
+    {"_io", "_thread", "_contextvars", "_asyncio", "_random", "_struct", "_hashlib", "_weakref",
      "_functools", "_operator", "_collections", "_decimal", "_json", "_sre", "_abc", "_pydecimal"}
 )  # fmt: skip
+_CODE = (types.FunctionType, types.BuiltinFunctionType)
+_LEAVES = frozenset({type(None), bool, int, float, complex, str, bytes})
 _MAX_DEPTH = 4
 _MAX_OBJECTS = 5000
 
 
-def global_names(code: types.CodeType) -> set[str]:
-    """Names that the code looks up in its module, not attribute names."""
-    return {
-        instruction.argval
-        for part in nested_codes(code)
-        for instruction in dis.get_instructions(part)
-        if instruction.opname in ("LOAD_GLOBAL", "LOAD_NAME")
-    }
+@functools.lru_cache(maxsize=4096)
+def global_names(code: types.CodeType) -> tuple[tuple[str, ...], ...]:
+    """What the code looks up in its module, with attributes: `("db",)`, `("state", "rate")`."""
+    found: set[tuple[str, ...]] = set()
+    for part in nested_codes(code):
+        path: tuple[str, ...] = ()
+        for step in dis.get_instructions(part):
+            if step.opname in ("LOAD_GLOBAL", "LOAD_NAME"):
+                path = (step.argval,)
+            elif step.opname == "LOAD_ATTR" and path:
+                path = (*path, step.argval)
+            else:
+                path = ()
+            if path:
+                found.add(path)
+    return tuple(sorted(found))
+
+
+def _look_up(space: dict[str, Any], path: tuple[str, ...], packages: set[str]) -> tuple[Any, str]:
+    """The object behind a dotted name, looking through the application's own modules."""
+    value: Any = space.get(path[0])
+    name = path[0]
+    for attribute in path[1:]:
+        if not _is(value, types.ModuleType) or not _is_own(value.__name__, packages):
+            break
+        value, name = vars(value).get(attribute), f"{name}.{attribute}"
+    return value, name
+
+
+def _named(name: str) -> Any:
+    """The current value of `package.module:name`."""
+    module, _, attribute = name.partition(":")
+    return vars(sys.modules[module]).get(attribute) if module in sys.modules else None
+
+
+def _is_own(module: str | None, packages: set[str]) -> bool:
+    return (module or "").partition(".")[0] in packages
+
+
+def _is(value: Any, kinds: Any) -> bool:
+    return issubclass(type(value), kinds)
+
+
+def _attributes(value: Any) -> dict[str, Any]:
+    """An object's own attributes, without calling its `__getattr__`."""
+    found: dict[str, Any] = {}
+    for name in ("__dict__", *slot_names(type(value))):
+        try:
+            held = object.__getattribute__(value, name)
+        except AttributeError:
+            continue  # has none, or it isn't set yet
+        found |= held if name == "__dict__" else {name: held}
+    return found
 
 
 def _captured(function: types.FunctionType) -> Iterator[tuple[str, Any]]:
@@ -57,79 +109,102 @@ def _captured(function: types.FunctionType) -> Iterator[tuple[str, Any]]:
 
 def _shared(value: Any) -> str | None:
     """Objects that a shadow run could take away from live calls."""
-    if isinstance(value, io.IOBase):
-        if value is sys.stdout or value is sys.stderr or not value.writable():
-            return None
+    if _is(value, io.IOBase):  # a file that is only read has a position, too
         return "an open file"
-    if isinstance(value, _LOCKS):
+    if _is(value, _LOCKS):
         return "a lock shared with live calls"
-    if isinstance(value, queue.SimpleQueue):
+    if _is(value, queue.SimpleQueue):
         return "a queue shared with live calls"
-    if isinstance(value, Iterator):
-        return "an iterator shared with live calls"
     return None
 
 
 def _inside(value: Any, packages: set[str]) -> Iterator[tuple[str, Any]]:
     """What can be reached through an object, with a suffix for its name."""
-    if isinstance(value, dict | list | tuple | set | frozenset):
-        items = value.values() if isinstance(value, dict) else value
-        yield from (("", v) for v in list(items)[:50])
-    elif isinstance(value, functools.partial):
+    if _is(value, dict):
+        yield from (("", v) for v in list(dict.values(value))[:50])
+    elif _is(value, (list, tuple, set, frozenset)):
+        yield from (("", v) for v in list(value)[:50])
+    elif _is(value, functools.partial):
         yield from (("", v) for v in (value.func, value.args, value.keywords))
-    elif isinstance(value, types.MethodType):
+    elif _is(value, types.MethodType):
         yield from (("", v) for v in (value.__func__, value.__self__))
-    elif isinstance(value, type):
-        if value.__module__.partition(".")[0] in packages:
-            for name, held in vars(value).items():
+    elif _is(value, types.BuiltinFunctionType):
+        yield "", value.__self__
+    elif _is(value, type):
+        if _is_own(value.__module__, packages):
+            for name, held in list(vars(value).items()):
                 if not name.startswith("__") and not callable(held):
                     yield f".{name}", held
-    elif isinstance(value, types.SimpleNamespace):
-        yield from ((f".{name}", held) for name, held in vars(value).items())
-    elif type(value).__module__.partition(".")[0] in packages:
-        for name, held in getattr(value, "__dict__", {}).items():
-            yield f".{name}", held
-        for name in slot_names(type(value)):
-            if hasattr(value, name):
-                yield f".{name}", getattr(value, name)
-    elif hasattr(value, "__wrapped__"):
-        yield "", value.__wrapped__
+    elif _is(value, types.SimpleNamespace) or _is_own(type(value).__module__, packages):
+        yield from ((f".{name}", held) for name, held in _attributes(value).items())
+    else:
+        yield "", _attributes(value).get("__wrapped__")
+
+
+def _behind(
+    value: Any, how: str, depth: int, root: bool, packages: set[str]
+) -> Iterator[tuple[Any, str, int]]:
+    """The next objects to look at. `how` says how this one is reached."""
+    if type(value) is types.FunctionType:
+        if root or _is_own(value.__module__, packages):
+            for path in global_names(own_code(value)):
+                held, name = _look_up(value.__globals__, path, packages)
+                yield held, f"reaches {name}", 0
+            for name, held in _captured(value):
+                yield held, f"reaches {name}", 0
+    elif depth < _MAX_DEPTH:
+        for suffix, held in _inside(value, packages):
+            yield held, how + suffix, depth + 1
+
+
+def _problem(value: Any, root: bool, rules: Rules, packages: set[str]) -> str | None:
+    if value is sys.stdout or value is sys.stderr:
+        return None
+    shared = _shared(value)
+    if shared is not None:
+        return f"is {shared}"
+    if root or _is(value, type):
+        return None
+    home = (value if type(value) in _CODE else type(value)).__module__
+    if home is not None and home not in _SAFE_C and not _is_own(home, packages):
+        refused = rules.refuses(home)
+        if refused is not None:
+            return refused
+    # Last, because proxies of every kind have a `__next__`, too.
+    return "is an iterator shared with live calls" if _is(value, Iterator) else None
 
 
 def live_effects(
-    function: types.FunctionType, rules: Rules, packages: set[str], owner: type | None = None
-) -> str | None:
-    """Why this function can't be shadowed, judging by what it can reach. None if it can."""
-    seen: set[int] = set()
-    todo: list[tuple[Any, str, int]] = [(function, function.__qualname__, 0)]
+    functions: Iterable[types.FunctionType], rules: Rules, packages: set[str],
+    owner: type | None = None, names: Iterable[str] = (),
+) -> str | None:  # fmt: skip
+    """Why these functions can't be shadowed, judging by what they can reach. None if they can.
+
+    `names` are module-level objects that the plan says they may use, such as
+    `app.state:producer`. This runs before every shadow run, because applications also create
+    clients and locks at startup or on first use. It usually takes less than 0.1 ms.
+    """
+    roots = tuple(functions)
+    todo = [(_named(name), f"may use {name.replace(':', '.')}", 0) for name in names]
     if owner is not None:
-        todo.append((owner, owner.__name__, 0))
-    while todo and len(seen) < _MAX_OBJECTS:
-        value, name, depth = todo.pop()
-        if id(value) in seen or isinstance(value, types.ModuleType):
-            continue  # what is used from a module is visible in the source
-        seen.add(id(value))
-        shared = _shared(value)
-        if shared is not None:
-            return f"reaches {name}, which is {shared}"
-        if isinstance(value, types.FunctionType):
-            if value is not function and value.__module__.partition(".")[0] not in packages:
-                problem = rules.refuses(value.__module__)
-                if problem:
-                    return f"reaches {name}, which {problem}"
-                continue
-            space = value.__globals__
-            todo += [(space[n], n, 0) for n in sorted(global_names(value.__code__)) if n in space]
-            todo += [(v, n, 0) for n, v in _captured(value)]
-            continue
-        if not isinstance(value, type):
-            home = type(value).__module__
-            if home.partition(".")[0] not in packages and home not in _SAFE_C:
-                problem = rules.refuses(home)
-                if problem:
-                    return f"reaches {name}, which {problem}"
-        if depth < _MAX_DEPTH:
-            todo += [(v, name + suffix, depth + 1) for suffix, v in _inside(value, packages)]
+        todo.append((owner, f"reaches {owner.__name__}", 0))
+    todo += [(function, f"reaches {function.__qualname__}", 0) for function in roots]
+    seen: set[int] = set()
+    with inspecting(Incomparable):
+        while todo and len(seen) < _MAX_OBJECTS:
+            value, how, depth = todo.pop()
+            if id(value) in seen or type(value) in _LEAVES or _is(value, types.ModuleType):
+                continue  # of a module, only the attributes that the code uses matter
+            seen.add(id(value))
+            root = any(value is function for function in roots)
+            try:
+                problem = _problem(value, root, rules, packages)
+                if problem is None:
+                    todo += _behind(value, how, depth, root, packages)
+            except Exception as exc:
+                problem = f"can't be inspected: {type(exc).__name__}"
+            if problem is not None:
+                return f"{how}, which {problem}"
     return None
 
 
