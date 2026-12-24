@@ -2,13 +2,14 @@
 
 Names are resolved through imports, simple constructor calls and type annotations.
 Where that fails, a method call is linked to every application method with the same
-name when grouping, because a missed link is worse than a group that is too big. The
-runtime links groups when it sees an edge that was still missed.
+name, because a missed link is worse than one too many. Reasons that rest on such a
+guess say "may call". The runtime links groups when it sees an edge that was still missed.
 """
 
 from __future__ import annotations
 
 import ast
+from collections import deque
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 
@@ -24,6 +25,8 @@ _COMMON = MUTATORS | frozenset(
     commit rollback cursor json model_dump model_copy
     """.split()
 )  # names too common to say anything
+_HANDS_OUT = ("get", "setdefault", "values", "items")  # these return parts of the object itself
+_WRAPPERS = ("typing.Annotated", "typing.Optional", "typing_extensions.Annotated")
 
 
 @dataclass(slots=True)
@@ -43,7 +46,7 @@ class Refs:
 class Thing:
     """What an expression refers to."""
 
-    kind: str  # module, function, class, external, value, instance
+    kind: str  # module, function, class, external, value, instance, super
     module: str = ""
     name: str = ""
 
@@ -81,23 +84,46 @@ class App:
         """References of `function` as if it were defined in `module` today."""
         return _Reader(self, module, function).run()
 
-    def reachable(self, start: Refs, override: Mapping[str, Refs] | None = None) -> dict[str, Refs]:
-        """Every application function that code with these references may end up running."""
+    def reachable(
+        self, start: Refs, override: Mapping[str, Refs] | None = None, *, guess: bool = True
+    ) -> dict[str, Refs]:
+        """Every application function that code with these references may end up running.
+
+        The nearest come first. Without `guess`, only those that were resolved for certain.
+        """
         found: dict[str, Refs] = {}
-        todo = list(self.edges(start))
+        todo = deque(sorted(self.edges(start, guess)))
         while todo:
-            fid = todo.pop()
+            fid = todo.popleft()
             if fid in found:
                 continue
             refs = override[fid] if override and fid in override else self.refs(fid)
             found[fid] = refs
-            todo.extend(self.edges(refs) - found.keys())
+            todo.extend(sorted(self.edges(refs, guess) - found.keys()))
         return found
 
-    def edges(self, refs: Refs) -> set[str]:
+    def path(
+        self, start: Refs, goal: str, override: Mapping[str, Refs]
+    ) -> tuple[list[str], bool]:  # fmt: skip
+        """The shortest chain of calls that ends with `goal`, and whether it is certain."""
+        for guess in (False, True):
+            seen: set[str] = set()
+            todo: deque[tuple[list[str], Refs]] = deque([([], start)])
+            while todo:
+                chain, refs = todo.popleft()
+                for fid in sorted(self.edges(refs, guess) - seen):
+                    seen.add(fid)
+                    longer = [*chain, fid]
+                    if fid == goal:
+                        return longer, not guess
+                    todo.append((longer, override[fid] if fid in override else self.refs(fid)))
+        return [goal], False
+
+    def edges(self, refs: Refs, guess: bool = True) -> set[str]:
         out = set(refs.functions)
-        for name in refs.methods - _COMMON:
-            out |= self.by_method.get(name, set())
+        for name in refs.methods - _COMMON if guess else ():
+            if not name.startswith("__"):  # any class can have an `__init__`
+                out |= self.by_method.get(name, set())
         return out
 
     # -- names ---------------------------------------------------------------------
@@ -199,6 +225,8 @@ class App:
         if base.kind == "value":
             kind = self.value_type(base)
             return self.attribute(kind, name) if kind is not None else None
+        if base.kind == "super":
+            return self._inherited(base, name)
         if base.kind in ("class", "instance") and base.module:
             for cls in self.bases(base):
                 module = self.modules[cls.module]
@@ -209,6 +237,19 @@ class App:
                 kind = self._attribute_type(cls, name)
                 if kind is not None:
                     return kind
+        return None
+
+    def _inherited(self, cls: Thing, name: str) -> Thing | None:
+        """What `super().name` refers to."""
+        _, *above = classes = list(self.bases(cls))
+        for item in above:
+            if f"{item.name}.{name}" in self.modules[item.module].functions:
+                return Thing("function", item.module, f"{item.name}.{name}")
+        for item in classes:
+            for node in self.modules[item.module].classes[item.name].bases:
+                base = self.static(item.module, node)
+                if base is not None and base.kind == "external":
+                    return Thing("external", name=f"{base.name}.{name}")
         return None
 
     def value_type(self, value: Thing) -> Thing | None:
@@ -230,11 +271,46 @@ class App:
                 return made
         return None
 
-    def typed(self, module: str, annotation: ast.AST | None) -> Thing | None:
-        thing = self.static(module, annotation) if annotation is not None else None
-        if thing is not None and thing.kind == "class":
+    def typed(self, module: str, annotation: ast.AST | None, depth: int = 0) -> Thing | None:
+        """An object with this type annotation, also behind `Annotated` or an alias."""
+        if annotation is None or depth > 10:
+            return None
+        if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+            try:
+                annotation = ast.parse(annotation.value, mode="eval").body
+            except SyntaxError:
+                return None
+        inner: list[ast.expr] = []
+        if isinstance(annotation, ast.BinOp):  # X | None
+            inner = [annotation.left, annotation.right]
+        elif isinstance(annotation, ast.Subscript):
+            around = self.static(module, annotation.value)
+            if around is not None and around.name in _WRAPPERS:
+                parts = annotation.slice
+                inner = parts.elts[:1] if isinstance(parts, ast.Tuple) else [parts]
+        if inner:
+            found = (self.typed(module, part, depth + 1) for part in inner)
+            return next((thing for thing in found if thing is not None), None)
+        thing = self.static(module, annotation)
+        if thing is None or thing.kind == "external":
+            return thing
+        if thing.kind == "class":
             return Thing("instance", thing.module, thing.name)
-        return thing if thing is not None and thing.kind == "external" else None
+        if thing.kind == "value":
+            return self.typed(thing.module, self._definition(thing), depth + 1)
+        return None
+
+    def _definition(self, value: Thing) -> ast.expr | None:
+        """The right side of `X = ...` or `type X = ...`."""
+        for node in self.modules[value.module].tree.body:
+            if isinstance(node, ast.TypeAlias) and node.name.id == value.name:
+                return node.value
+            targets = node.targets if isinstance(node, ast.Assign) else []
+            if isinstance(node, ast.AnnAssign):
+                targets = [node.target]
+            if any(isinstance(t, ast.Name) and t.id == value.name for t in targets):
+                return node.value  # type: ignore[attr-defined, no-any-return]
+        return None
 
     def _attribute_type(self, cls: Thing, name: str) -> Thing | None:
         module = self.modules[cls.module]
@@ -275,6 +351,12 @@ def _names(node: ast.AST) -> set[str]:
     return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
 
 
+def _stored(target: ast.AST) -> set[str]:
+    """Names that an assignment to `target` binds."""
+    names = (n for n in ast.walk(target) if isinstance(n, ast.Name))
+    return {n.id for n in names if isinstance(n.ctx, ast.Store)}
+
+
 def _parameter_types(node: FunctionNode) -> dict[str, ast.expr]:
     arguments = node.args
     every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
@@ -313,6 +395,7 @@ class _Reader:
         self.refs = Refs()
         self.local, self.declared = _locals(function.node)
         self.types: dict[str, Thing | None] = {}
+        self.aliases: dict[str, tuple[Thing, bool]] = {}  # local name -> (shared object, certain)
         self.imports: dict[str, Thing] = {}
         self.me: str | None = None
         arguments = [*function.node.args.posonlyargs, *function.node.args.args]
@@ -333,6 +416,7 @@ class _Reader:
                 self._bind(item.targets[0], item.value)
             elif isinstance(item, ast.withitem) and item.optional_vars is not None:
                 self._bind(item.optional_vars, item.context_expr)
+        self._find_aliases(node)
         for statement in node.body:
             self.visit(statement)
         return self.refs
@@ -342,6 +426,49 @@ class _Reader:
             made = self.resolve(value)
             if made is not None and made.kind in ("instance", "external"):
                 self.types.setdefault(target.id, made)
+
+    def _find_aliases(self, node: FunctionNode) -> None:
+        """Local names for a module-level object or a part of it: `rows = CACHE["rows"]`."""
+        sources: dict[str, list[ast.AST]] = {}
+        for item in ast.walk(node):
+            if isinstance(item, ast.Assign):
+                pairs = [(target, item.value) for target in item.targets]
+            elif isinstance(item, ast.AnnAssign | ast.NamedExpr) and item.value is not None:
+                pairs = [(item.target, item.value)]
+            elif isinstance(item, ast.For | ast.AsyncFor | ast.comprehension):
+                pairs = [(item.target, item.iter)]
+            else:
+                continue
+            for target, value in pairs:
+                for name in _stored(target):
+                    sources.setdefault(name, []).append(value)
+        for _ in range(3):  # an alias can have an alias
+            for name, values in sources.items():
+                shared = [self._shared(value) for value in values]
+                known = [thing for thing, _ in filter(None, shared)]
+                if known:
+                    self.aliases[name] = known[0], len(known) == len(values)
+
+    def _shared(self, node: ast.AST) -> tuple[Thing, bool] | None:
+        """The module-level object that this expression is, or is a part of, if any.
+
+        Also says whether that is certain. It isn't if a name is used for other things too.
+        """
+        while not isinstance(node, ast.Name):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr not in _HANDS_OUT:
+                    return None  # most methods return something new
+                node = node.func
+            elif not isinstance(node, ast.Attribute | ast.Subscript):
+                return None
+            thing = self.resolve(node)
+            if thing is not None and thing.kind == "value":
+                return thing, True
+            node = node.value
+        if node.id in self.aliases:
+            return self.aliases[node.id]
+        thing = None if node.id in self.local else self.resolve(node)
+        return (thing, True) if thing is not None and thing.kind == "value" else None
 
     # -- expressions -----------------------------------------------------------------
 
@@ -359,6 +486,8 @@ class _Reader:
         if isinstance(node, ast.Attribute):
             return self.app.attribute(self.resolve(node.value), node.attr)
         if isinstance(node, ast.Call):
+            if self.me and isinstance(node.func, ast.Name) and node.func.id == "super":
+                return Thing("super", self.module, self.function.owner or "")
             called = self.resolve(node.func)
             if called is None:
                 return None
@@ -395,6 +524,12 @@ class _Reader:
             for part in (*node.decorator_list, node.args, *node.body):
                 self.visit(part)
             return
+        if isinstance(node, ast.With | ast.AsyncWith):
+            letter = "a" if isinstance(node, ast.AsyncWith) else ""
+            for item in node.items:
+                self._runs(
+                    self.resolve(item.context_expr), f"__{letter}enter__", f"__{letter}exit__"
+                )
         targets: list[ast.AST] = []
         if isinstance(node, ast.Assign | ast.Delete):
             targets = list(node.targets)
@@ -460,10 +595,14 @@ class _Reader:
                 self.refs.external.add(kind.name)
         elif thing.kind == "class":
             self.refs.values.add((thing.module, thing.name.partition(".")[0]))
-            for hook in ("__init__", "__post_init__", "__call__"):
-                method = self.app.attribute(thing, hook)
-                if method is not None and method.kind == "function":
-                    self.refs.functions.add(f"{method.module}:{method.name}")
+            self._runs(thing, "__init__", "__post_init__", "__call__")
+
+    def _runs(self, thing: Thing | None, *hooks: str) -> None:
+        """Python itself calls these methods, if the class has them."""
+        for hook in hooks:
+            method = self.app.attribute(thing, hook)
+            if method is not None and method.kind == "function":
+                self.refs.functions.add(f"{method.module}:{method.name}")
 
     def call(self, node: ast.Call) -> None:
         func = node.func
@@ -512,19 +651,21 @@ class _Reader:
 
     def _changes(self, node: ast.AST) -> None:
         """`node` is about to be modified in place."""
+        shared = self._shared(node)
+        if shared is not None:
+            how = "changes" if shared[1] else "may change"
+            self.refs.effects.add(f"{how} the module-level object {shared[0].name}")
+            return
         while isinstance(node, ast.Attribute | ast.Subscript):
-            thing = self.resolve(node)
-            if thing is not None and thing.kind == "value":
-                break
             node = node.value
         if isinstance(node, ast.Name) and node.id == self.me:
             self.refs.mutates_self = True
-            return
-        if isinstance(node, ast.Name) and node.id in self.local:
-            return
-        thing = self.resolve(node)
-        if thing is not None and thing.kind in ("value", "class", "module"):
-            self.refs.effects.add(f"changes the module-level object {thing.name or thing.module}")
+        elif not (isinstance(node, ast.Name) and node.id in self.local):
+            thing = self.resolve(node)
+            if thing is not None and thing.kind in ("class", "module"):
+                self.refs.effects.add(
+                    f"changes the module-level object {thing.name or thing.module}"
+                )
 
 
 def _assigns_self(node: FunctionNode) -> bool:

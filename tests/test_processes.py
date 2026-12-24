@@ -92,13 +92,19 @@ def test_rollback_beats_promotion_in_every_order(tmp_path: Path, spawn: Any) -> 
 
 
 def test_killed_workers_never_leave_unproven_code_promoted(tmp_path: Path, spawn: Any) -> None:
-    """One input in 25 is wrong. Workers are killed at random moments and replaced."""
-    workers = spawn("serve", 25, count=4)
+    """One input in three is wrong. Workers are killed at random moments and replaced.
+
+    All of them together see at most 26 good calls before a wrong one, and 59 are needed.
+    So the new version can only get ahead if a killed worker's mismatches are lost and its
+    matches are not.
+    """
+    assert calls_needed(0.05) == 59
+    workers = spawn("serve", 3, count=4)
     for pause in (0.05, 0.12, 0.3):
         time.sleep(pause)
         for one in workers[:3]:
             one.kill()
-        workers = [*workers[3:], *spawn("serve", 25, count=3)]
+        workers = [*workers[3:], *spawn("serve", 3, count=3)]
     store = SQLiteStore(tmp_path / "state.db")
     (row,) = wait_for(lambda: [r for r in store.load().values() if r.compared > 200])
     events = [event for _, event, _ in store.history(row.id)]

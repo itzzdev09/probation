@@ -22,7 +22,7 @@ def say(*what: object) -> None:
 def serve(store: str, every: str = "0") -> None:
     """Serve calls forever, and report whenever the version in use changes.
 
-    With `every` = 25, the new version is wrong for one input in 25.
+    With `every` = 3, the new version is wrong for one input in three.
     """
     wrong = int(every)
 

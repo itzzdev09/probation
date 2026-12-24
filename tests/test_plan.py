@@ -6,6 +6,9 @@ from typing import Any
 
 import pytest
 
+from probation.loader import fingerprint
+from probation.source import parse_module
+
 from .conftest import Project
 
 
@@ -102,6 +105,32 @@ def test_unsupported_changes_say_why(project: Project, old: str, new: str, reaso
     assert reason in reasons(plan, "f")
 
 
+@pytest.mark.parametrize(
+    ("body", "found"),
+    [
+        ("d = D; d[a] = X", "changes the module-level object D"),
+        ("d = D['x']; e = d.rows; e.append(X)", "changes the module-level object D"),
+        ("for row in D.values(): row.append(X)", "changes the module-level object D"),
+        ("D.get(a).append(X)", "changes the module-level object D"),
+        ("if (d := D.get(a)): d.n = X", "changes the module-level object D"),
+        ("d = D; d = dict(d); d[a] = X", "may change the module-level object D"),
+        ("d = dict(D); d[a] = X", None),
+        ("d = D.copy(); d[a] = X", None),
+        ("d = {}; d[a] = D, X", None),
+        ("a[1] = D[a] + X", None),
+    ],
+)
+def test_changing_a_shared_object_through_a_local_name(
+    project: Project, body: str, found: str | None
+) -> None:
+    """A shadow run would change it for live calls too."""
+    code = f"D = {{}}\ndef f(a):\n    {body}\n"
+    project.commit(app=code.replace("X", "1"))
+    project.commit(app=code.replace("X", "2"))
+    (change,) = project.plan().changes
+    assert change.reasons == ([found] if found else [])
+
+
 def test_removed_method_makes_the_old_version_unsupported(project: Project) -> None:
     project.commit(
         app="""
@@ -129,6 +158,128 @@ def test_effects_are_found_through_helpers_and_modules(project: Project) -> None
         shop__cart="from .mail import send\ndef buy(n):\n    send('x')\n    return n + 0\n"
     )
     assert reasons(project.plan(), "buy").startswith("calls shop.mail:send, which uses smtplib")
+
+
+def test_fingerprints_do_not_depend_on_the_python_version() -> None:
+    """A bundle may be built in CI with one version and run with another."""
+    source = """
+@route("/x", tags=[])
+async def f[T](a: int, /, *b, c: str | None = None, **d) -> dict[str, T]:
+    'Words.'
+    global count
+    async with lock as held, other():
+        try:
+            x = {**a, "k": [i async for i in b if i not in (1, -2.5, 3j, True, None, ..., b"z")]}
+        except* (KeyError, OSError) as e:
+            raise ValueError(f"{e!r:>{c}} {a=} {{}} {a.b[1:, ::2]:%Y}") from None
+        else:
+            await g(*b, k=lambda q=1, *, r: (yield q))
+    match d:
+        case {"a": [1, *rest], **more} if (n := len(rest)) > 1: return n
+        case None | Point(x=0) | "s": del rest[0], more.x
+    while a < 1 <= 2 and not c or b: a += 1 if c else ~a @ 2; continue
+    return
+"""
+    (function,) = parse_module("m", "m.py", source).functions.values()
+    assert fingerprint(function) == "7bdec97ce847d7ea"
+
+
+MAILER = """
+import smtplib
+class Mailer:
+    def __init__(self): self.smtp = smtplib.SMTP()
+    def deliver(self, to): self.smtp.sendmail("me", to, "hi")
+def open_mailer(): return Mailer()
+def tell(to): return open_mailer().deliver(to)
+"""
+
+
+@pytest.mark.parametrize(
+    ("code", "why"),
+    [
+        ("def f(n): return Xtell(n)",
+         "calls app:Mailer.__init__ (through app:tell, app:open_mailer), which uses smtplib"),
+        ("def f(n): return Xn.deliver(1)", "may call app:Mailer.deliver, which uses smtplib"),
+        ("class Mine(Mailer):\n    def deliver(self, n): return Xsuper().deliver(n)",
+         "calls app:Mailer.deliver, which uses smtplib"),
+        ("class Mine(smtplib.SMTP):\n    def deliver(self, n): return Xsuper().sendmail(n)",
+         "uses smtplib"),
+        ("class Mine:\n    def __enter__(self): self.log = open('log', 'w')\n"
+         "    def __exit__(self, *_): self.log.close()\n"
+         "def f(n):\n    with Mine(): return Xn",
+         "calls app:Mine.__enter__, which opens a file for writing"),
+    ],
+)  # fmt: skip
+def test_reasons_show_the_chain_of_calls(project: Project, code: str, why: str) -> None:
+    project.commit(app=MAILER + code.replace("X", ""))
+    project.commit(app=MAILER + code.replace("X", "None or "))
+    (change,) = project.plan().changes
+    assert change.reasons[0].startswith(why)
+
+
+def test_special_methods_are_not_guessed_by_name(project: Project) -> None:
+    """Every class has an `__init__`. Those of unrelated classes say nothing about this one."""
+    code = (
+        MAILER
+        + """
+class Declined(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+def rebuild(error, cls): cls.__init__(error, error.args[0])
+"""
+    )
+    project.commit(app=code)
+    project.commit(app=code.replace("= code", "= code or None").replace("args[0]", "args[-1]"))
+    assert supported(project.plan()) == ["Declined.__init__", "rebuild"]
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "Session = Annotated[SMTP, Depends(connect)]",
+        "type Session = Annotated[SMTP | None, 'mail']",
+        "Session: TypeAlias = 'Optional[SMTP]'",
+        "class Session(SMTP): pass",
+        "Inner = SMTP\nSession = Optional[Inner]",
+    ],
+)
+def test_types_behind_an_alias(project: Project, definition: str) -> None:
+    """FastAPI applications name their dependencies like this."""
+    code = f"""
+from smtplib import SMTP
+from typing import Annotated, Optional, TypeAlias
+{definition}
+def plain(session: Session, to): return session.sendmail("me", to, "hi")
+def direct(session: Annotated[SMTP, "x"], to): return session.sendmail("me", to, "hi")
+def other(session: Unknown, to): return session.sendmail("me", to, "hi")
+"""
+    project.commit(app=code)
+    project.commit(app=code.replace('"hi"', '"hello"'))
+    plan = project.plan()
+    if "class" not in definition:
+        assert "uses smtplib" in reasons(plan, "plain")
+    assert "uses smtplib" in reasons(plan, "direct")
+    assert "other" in supported(plan)
+
+
+def test_a_file_that_cannot_be_read_is_named(project: Project) -> None:
+    code = "from .broken import helper\ndef f(): return helper()\n"
+    project.commit(shop____init__="", shop__broken="def helper(:", shop__cart=code)
+    project.commit(shop__cart=code.replace("helper()", "helper() or 1"))
+    plan = project.plan()
+    assert plan.unparsed == ["shop/broken.py"]
+    assert reasons(plan, "f") == (
+        "uses shop.broken.helper, which is not in the files that could be read"
+    )
+
+
+def test_only_database_migrations_are_left_out(project: Project) -> None:
+    files = ("shop__migrations__recipes", "shop__migrations__0001_initial",
+             "migrations__versions__abc", "shop__alembic__versions__abc")  # fmt: skip
+    project.commit(**dict.fromkeys(files, "def f(): return 1"))
+    project.commit(**dict.fromkeys(files, "def f(): return 2"))
+    assert [c.path for c in project.plan().changes] == ["shop/migrations/recipes.py"]
 
 
 def test_background_tasks_are_not_calls(project: Project) -> None:
