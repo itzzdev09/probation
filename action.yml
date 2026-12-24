@@ -89,7 +89,6 @@ runs:
         "$PY" - "$PLAN" <<'EOF'
         import json, sys
         plan = json.load(open(sys.argv[1], encoding="utf-8"))
-        left_out = [c["function"] for c in plan["unsupported"]] + plan["changed_values"] + plan["unparsed"]
-        if left_out:
-            sys.exit("Without probation: " + ", ".join(map(str, left_out)))
+        if plan["uncovered"]:
+            sys.exit("Without probation: " + ", ".join(plan["uncovered"]))
         EOF

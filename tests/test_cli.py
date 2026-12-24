@@ -72,6 +72,33 @@ def test_plan_lists_everything_with_reasons(cli: Callable[..., Any]) -> None:
     assert "New functions: no old version to compare with\n  app:fresh" in out
 
 
+def test_long_plans_fit_into_a_comment(cli: Callable[..., Any], project: Project) -> None:
+    names = [f"a_function_with_a_rather_long_name_{n}" for n in range(1500)]
+    project.commit(many="".join(f"def {name}(): return 1\n" for name in names))
+    code, out, _ = cli("plan", "--repo", "repo", "--base", "HEAD~1", "--format", "markdown")
+    assert code == 0
+    assert 50_000 < len(out) < 65_536
+    assert out.count("<details>") == out.count("</details>")
+    assert out.endswith("This is not all: `probation plan` shows the rest.\n")
+
+
+def test_misspelled_source_folder(cli: Callable[..., Any], project: Project) -> None:
+    settings = '[tool.probation]\nsource = ["scr", "."]\n'
+    (project.root / "pyproject.toml").write_text(settings)
+    code, _, err = cli("plan", "--repo", "repo", "--base", "HEAD~1")
+    assert (code, err) == (2, "probation: [tool.probation] source: no Python files in scr\n")
+
+
+def test_wrong_file_for_promoted(cli: Callable[..., Any], tmp_path: Path) -> None:
+    options = ("--repo", "repo", "--base", "HEAD~1")
+    assert cli("build", *options)[0] == 0
+    (tmp_path / "status.txt").write_text("app:price\n  shadow")
+    for name in ("status.txt", "missing.json", "probation.bundle.json"):
+        code, _, err = cli("plan", *options, "--carry", "probation.bundle.json", "--promoted", name)
+        assert code == 2
+        assert "is not the output of `probation status --json`" in err
+
+
 def test_strict_plan_fails_when_something_is_unprotected(cli: Callable[..., Any]) -> None:
     assert cli("plan", "--repo", "repo", "--base", "HEAD~1", "--strict")[0] == 1
     assert cli("plan", "--repo", "repo", "--base", "HEAD", "--strict")[0] == 0
