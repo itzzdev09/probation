@@ -191,6 +191,22 @@ def test_huge_results_are_inconclusive_for_that_call_only(start: Any, conn: Any)
     assert compared(run) == (1, 0, 1)
 
 
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [
+        ("SELECT 1  WHERE 'x' <> 'y'", "SELECT 1\n  WHERE 'x' <> 'y'", True),
+        ("SELECT 'a  b'", "SELECT 'a b'", False),
+        ("SELECT 'it''s  ' ,1", "SELECT 'it''s ' ,1", False),
+        ('SELECT 1 AS "a  b"', 'SELECT 1 AS "a b"', False),
+        ("SELECT 1 -- one\n+ 1", "SELECT 1 -- one + 1", False),
+    ],
+)
+def test_reflowed_statements(a: str, b: str, same: bool) -> None:
+    from probation.effects.postgres import _text
+
+    assert (_text(a) == _text(b)) is same
+
+
 def test_going_around_the_cursor(start: Any, table: Table, conn: Any) -> None:
     statement = f"INSERT INTO {table.name} (n) VALUES (7); COMMIT"
 

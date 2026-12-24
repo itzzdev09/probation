@@ -115,8 +115,17 @@ def _text(query: Any) -> str:
         query = _composed(query)
     if not isinstance(query, str):
         query = repr(query)
-    # Reflowing a statement is not a change, unless the spaces are inside a literal.
-    return query if "'" in query or "$$" in query else " ".join(query.split())
+    return _reflowed(query)
+
+
+def _reflowed(query: str) -> str:
+    """Reflowing a statement is not a change, unless the spaces are inside quotes."""
+    if "--" in query or "/*" in query or "$" in query:  # comments and dollar quotes: leave it
+        return query
+    # Every second piece is quoted.
+    pieces = re.split(r"""('(?:[^']|'')*'|"(?:[^"]|"")*")""", query)
+    pieces[::2] = [re.sub(r"\s+", " ", piece) for piece in pieces[::2]]
+    return "".join(pieces).strip()
 
 
 def _composed(part: Any) -> str:
