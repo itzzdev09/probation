@@ -15,6 +15,7 @@ limit is the largest p not yet rejected.
 
 from __future__ import annotations
 
+import functools
 from math import exp, inf, lgamma, log, log1p
 
 _POINT_WEIGHT = 0.9
@@ -57,6 +58,7 @@ def rate_limit(calls: int, mismatches: int, confidence: float = 0.95) -> float:
     return high
 
 
+@functools.cache
 def calls_needed(rate: float, confidence: float = 0.95) -> int:
     """Compared calls needed to get below `rate` if none of them mismatches."""
     low, high = 0, 1

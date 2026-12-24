@@ -9,6 +9,7 @@ import os
 import sys
 import time
 from collections.abc import Sequence
+from itertools import groupby
 from typing import Any
 
 from .api import DEFAULT_STORE
@@ -195,7 +196,7 @@ def plan_markdown(plan: Plan) -> str:
         for change in plan.on_probation:
             others = [f"`{o}`" for o in plan.groups[change.group] if o != change.id]
             lines.append(
-                f"| `{change.id}` | `{change.path}:{change.line}` | {', '.join(others) or '—'} |"
+                f"| `{change.id}` | `{change.path}:{change.line}` | {', '.join(others) or '-'} |"
             )
     if plan.unsupported:
         lines += [
@@ -278,22 +279,42 @@ def _line(member: str, version: int, line: int) -> str:
     return f"{member}: line {line}{' of the old version' if version == 0 else ''}"
 
 
+def _unproven(row: GroupRow) -> list[str]:
+    """Like `_line`, with neighbouring lines joined."""
+    found: list[str] = []
+    for (member, version), group in groupby(sorted(row.unproven), key=lambda u: u[:2]):
+        runs: list[list[int]] = []
+        for _, _, line in group:
+            if line < 0:
+                found.append(_line(member, version, line))
+            elif runs and line == runs[-1][1] + 1:
+                runs[-1][1] = line
+            else:
+                runs.append([line, line])
+        numbers = ", ".join(f"{a}" if a == b else f"{a}-{b}" for a, b in runs)
+        if runs:
+            plural = "s" * (len(runs) > 1 or runs[0][0] != runs[0][1])
+            old = " of the old version" if version == 0 else ""
+            found.append(f"{member}: line{plural} {numbers}{old}")
+    return found
+
+
 def _row_text(row: GroupRow, policy: Policy, inconclusive: dict[str, int]) -> str:
     stage = row.status
     if row.rolled_back_at is None and row.stage == "canary":
         stage += f" ({share(row, policy):.0%} of calls)"
     lines = [f"{', '.join(row.members)}", f"  {stage}" + (f": {row.reason}" if row.reason else "")]
+    counts = [f"{row.compared:,} calls compared", f"{row.mismatched:,} mismatched"]
+    counts += [f"{row.expected:,} different as approved"] if row.expected else []
+    counts += [f"{row.inconclusive:,} inconclusive"] if row.inconclusive else []
+    lines.append("  " + ", ".join(counts))
     limit = rate_limit(row.compared, row.mismatched, policy.confidence)
-    lines.append(
-        f"  {row.compared} calls compared, {row.mismatched} mismatched, "
-        f"{row.expected} different as approved, {row.inconclusive} inconclusive"
-    )
-    if row.compared:
+    if limit <= policy.max_mismatch_rate:
         lines.append(f"  mismatch rate below {limit:.2%} ({policy.confidence:.0%} confidence)")
     if row.rolled_back_at is None and row.stage != "promoted":
         verdict = judge(row, policy, time.time())
         lines += [f"  waiting: {b}" for b in verdict.blockers]
-    lines += [f"  unproven: {_line(*line)}" for line in row.unproven]
+    lines += [f"  unproven: {text}" for text in _unproven(row)]
     lines += [f"  inconclusive x{count}: {reason}" for reason, count in inconclusive.items()]
     return "\n".join(lines)
 

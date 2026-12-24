@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .evidence import rate_limit
+from .evidence import calls_needed, rate_limit
 from .policy import Policy
 
 SHADOW, CANARY, PROMOTED = "shadow", "canary", "promoted"
@@ -74,11 +74,13 @@ def judge(row: GroupRow, policy: Policy, now: float) -> Verdict:
         n = len(row.unproven)
         blockers.append(f"{n} changed line{'s' * (n > 1)} not proven")
     limit = rate_limit(row.compared, row.mismatched, policy.confidence)
-    if limit > policy.max_mismatch_rate:
-        blockers.append(
-            f"mismatch rate is only known to be below {limit:.2%}, "
-            f"needs {policy.max_mismatch_rate:.2%}"
-        )
+    if limit > policy.max_mismatch_rate and not row.unexplained:
+        goal = f"a mismatch rate below {policy.max_mismatch_rate:.2%}"
+        if row.mismatched:
+            blockers.append(f"{goal} (only known to be below {limit:.2%})")
+        else:
+            needed = calls_needed(policy.max_mismatch_rate, policy.confidence)
+            blockers.append(f"{row.compared:,} of the {needed:,} calls that show {goal}")
     sampled = row.compared + row.inconclusive
     if sampled and row.inconclusive / sampled > policy.max_inconclusive:
         blockers.append(f"{row.inconclusive / sampled:.0%} of sampled calls were inconclusive")

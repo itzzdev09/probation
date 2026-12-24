@@ -80,7 +80,7 @@ def test_strict_plan_fails_when_something_is_unprotected(cli: Callable[..., Any]
 def test_markdown_plan_is_a_pull_request_comment(cli: Callable[..., Any]) -> None:
     _, out, _ = cli("plan", "--repo", "repo", "--base", "HEAD~1", "--format", "markdown")
     assert out.startswith(COMMENT_MARKER)
-    assert "| `app:price` | `app.py:4` | — |" in out
+    assert "| `app:price` | `app.py:4` | - |" in out
     assert "| `app:mail` | `app.py:6` | uses smtplib, which sends email |" in out
 
 
@@ -134,7 +134,8 @@ def test_the_whole_life_of_a_change(cli: Callable[..., Any]) -> None:
 def test_status_shows_the_policy_of_the_workers(cli: Callable[..., Any]) -> None:
     cli("build", "--repo", "repo", "--base", "HEAD~1")
     serve(max_mismatch_rate=0.25)
-    assert "needs 25.00%" in cli("status", "--store", "state.db")[1]
+    out = cli("status", "--store", "state.db")[1]
+    assert "waiting: 0 of the 11 calls that show a mismatch rate below 25.00%" in out
 
 
 def test_an_unproven_function_survives_the_next_release(
