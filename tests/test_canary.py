@@ -261,6 +261,49 @@ def test_a_canary_call_that_hangs_rolls_back(canary: Any) -> None:
     thread.join()
 
 
+def hang() -> None:
+    lock = threading.Lock()
+    lock.acquire()
+    lock.acquire()
+
+
+def test_a_process_that_gave_up_comparing_serves_the_old_version(start: Any) -> None:
+    """After two hung shadow runs, nothing here would notice a wrong answer."""
+
+    def old(n: int) -> int:
+        return n
+
+    @probation.trial(old=old)
+    def one(n: int) -> int:
+        hang()
+        return n
+
+    @probation.trial(old=old)
+    def two(n: int) -> int:
+        hang()
+        return n
+
+    @probation.trial(old=old)
+    def fine(n: int) -> int:
+        return n + 0
+
+    run = start(canary_steps=(1.0,), canary_calls=10**6, min_time_limit=0.05)
+    for n in range(60):
+        fine(n)
+    run.drain()
+    the_group = group(run, "fine")
+    assert run._choose(the_group) is Version.NEW
+    for stuck in (one, two):
+        before = run.stats["abandoned threads"]
+        assert stuck(1) == 1
+        end = time.monotonic() + 10
+        while run.stats["abandoned threads"] == before and time.monotonic() < end:
+            time.sleep(0.02)
+    assert run.disabled is not None
+    assert run._choose(the_group) is Version.OLD
+    assert the_group.rolled_back is None  # other processes can still check it
+
+
 def test_kill_switch(canary: Any, tmp_path: Path, capsys: Any) -> None:
     def old(n: int) -> int:
         return n

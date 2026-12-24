@@ -894,6 +894,8 @@ class Runtime:
             group.mode = SERVE_OLD
         elif stage == PROMOTED:
             group.mode = SERVE_NEW
+        elif self.disabled is not None:
+            group.mode = SERVE_OLD  # nothing here can check the new version any more
         else:
             group.mode = SERVE_BOTH
         comparing = group.rolled_back is None and not group.held and self.disabled is None
@@ -918,11 +920,11 @@ class Runtime:
             longest = max(list(group.baseline), default=0.0)
             limit = max(self.policy.max_time_limit, longest * self.policy.slowdown_limit)
             if _perf_counter() - started > limit:
-                self.roll_back(group, f"a canary call was still running after {limit:.0f} seconds")
+                self.roll_back(group, f"a canary call was still running after {limit:.3g} seconds")
 
     def _watch_worker(self) -> None:
         worker = self.worker
-        if worker is None or not worker.overdue(grace=0.5):
+        if worker is None or (worker.thread.is_alive() and not worker.overdue(grace=0.5)):
             return
         # Python can't stop a thread. Leave it behind; its effects stay blocked for good.
         job = worker.current
@@ -934,7 +936,8 @@ class Runtime:
             self._unjudged(job, "shadow run hung")
             self._unpause(job)
         if self.abandoned >= MAX_ABANDONED:
-            self.disabled = "too many shadow runs hung"
+            self.disabled = "lost too many shadow threads"
+            self._say(f"{self.disabled}; this process serves the old versions from now on")
             for group in self.groups.values():
                 self._refresh_mode(group)
             self.worker = None

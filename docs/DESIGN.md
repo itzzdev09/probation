@@ -314,7 +314,9 @@ version for functions that haven't been promoted.
 has a `sys.monitoring` callback on jumps, which raises once the deadline passes, so
 endless loops in changed code stop. A hang elsewhere, such as in a C call, can't be
 stopped: the thread is abandoned, the group is no longer shadowed, and a new thread
-takes over. After two abandoned threads, shadowing stops for the process.
+takes over. After two lost threads the process compares nothing any more. From then on it
+serves the old version of everything not yet promoted, also in canary, because it would no
+longer notice a wrong answer.
 
 ### 3.10 Privacy
 
