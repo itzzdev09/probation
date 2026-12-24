@@ -107,15 +107,16 @@ def seed_database(conn: Any, seed: int, now: datetime | None = None, customers: 
 
 
 def calls(
-    world: World, seed: int, focus: tuple[str, ...] = (), extreme: bool = False
-) -> Iterator[Call]:
+    world: World, seed: int, focus: tuple[str, ...] = (), extreme: bool = False,
+    now: datetime | None = None,
+) -> Iterator[Call]:  # fmt: skip
     """Requests forever. With `focus`, nine in ten are of those kinds.
 
     `extreme` adds values that production rarely sees: zero, huge and odd amounts,
     single-page sizes, empty lists. Only the mutation oracle uses it.
     """
     rng = random.Random(f"calls {seed} {extreme}")
-    maker = _Maker(world, rng, extreme)
+    maker = _Maker(world, rng, extreme, now or datetime.now(UTC))
     while True:
         focused = focus and rng.random() < 0.9
         kind = rng.choice(focus) if focused else pick(rng, KINDS)
@@ -123,8 +124,8 @@ def calls(
 
 
 class _Maker:
-    def __init__(self, world: World, rng: random.Random, extreme: bool) -> None:
-        self.world, self.rng, self.extreme = world, rng, extreme
+    def __init__(self, world: World, rng: random.Random, extreme: bool, now: datetime) -> None:
+        self.world, self.rng, self.extreme, self.now = world, rng, extreme, now
 
     def odd(self, chance: float = 0.15) -> bool:
         return self.extreme and self.rng.random() < chance
@@ -163,7 +164,7 @@ class _Maker:
 
     def month(self, user: str) -> Call:
         customer = self.customer()
-        then = datetime.now(UTC) - timedelta(days=self.rng.randrange(HISTORY_DAYS))
+        then = self.now - timedelta(days=self.rng.randrange(HISTORY_DAYS))
         return Call("month", "GET", f"/customers/{customer.id}/months/{then:%Y-%m}", user)
 
     def due(self, user: str) -> Call:
@@ -208,7 +209,7 @@ class _Maker:
                     json={"invoices": invoices, "payments": payments})  # fmt: skip
 
     def convert(self, user: str) -> Call:
-        day = datetime.now(UTC).date() - timedelta(days=self.rng.randrange(90))
+        day = self.now.date() - timedelta(days=self.rng.randrange(90))
         params = {
             "amount": str(price(self.rng)),
             "day": day.isoformat(),
