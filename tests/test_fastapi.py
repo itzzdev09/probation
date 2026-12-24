@@ -210,6 +210,7 @@ def test_each_user_sees_one_version(serve: Any) -> None:
         return version
 
     run._choose = spy
+    run._tick = lambda **_: None  # it would read the share from the store again
     for _ in range(3):
         for n in range(200):
             client.get("/version", headers={"x-user": f"user {n}"})
